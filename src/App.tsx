@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import "./App.css";
 import { useScan } from "./hooks/useScan";
-import { getTreeNode, type TreeNodeChild } from "./services/diskscan";
+import { bridge, toPlain, tryBridge, type TreeNodeChild } from "./aerogel-types";
 import { isHiddenName } from "./lib/entries";
 import EntryView from "./components/EntryView";
 import Treemap from "./components/Treemap";
@@ -69,15 +69,20 @@ export default function App() {
   useEffect(() => {
     if (rootPath === null) return;
     let cancelled = false;
-    getTreeNode(currentNodeId).then((res) => {
+    tryBridge(bridge.getTreeNode({ nodeId: currentNodeId }).then(toPlain)).then((res) => {
       if (cancelled) return;
       if (!res.ok) {
         setTreeError(res.error || "Failed to load folder contents");
         setCurrentChildren([]);
         return;
       }
+      if (!res.data.ok) {
+        setTreeError(res.data.error || "Failed to load folder contents");
+        setCurrentChildren([]);
+        return;
+      }
       setTreeError(null);
-      setCurrentChildren(res.children);
+      setCurrentChildren(res.data.children);
     });
     return () => {
       cancelled = true;
@@ -85,14 +90,18 @@ export default function App() {
   }, [rootPath, currentNodeId, refreshTick]);
 
   const handleDrillDown = useCallback(async (nodeId: number, name: string) => {
-    const res = await getTreeNode(nodeId);
+    const res = await tryBridge(bridge.getTreeNode({ nodeId }).then(toPlain));
     if (!res.ok) {
       setTreeError(res.error || "Failed to open folder");
       return;
     }
+    if (!res.data.ok) {
+      setTreeError(res.data.error || "Failed to open folder");
+      return;
+    }
     setTreeError(null);
     setCurrentNodeId(nodeId);
-    setCurrentChildren(res.children);
+    setCurrentChildren(res.data.children);
     setTrail((t) => [...t, { nodeId, name }]);
     setZoomTargetNodeId(null);
   }, []);

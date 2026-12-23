@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { getTreeNode, openNodeWithDefaultApp, type TreeNodeChild } from "../services/diskscan";
+import { bridge, toPlain, tryBridge, type TreeNodeChild } from "../aerogel-types";
 import { humanSize } from "../lib/format";
-import { isHiddenName } from "../lib/entries";
+import { isHiddenName, openNodeWithDefaultApp } from "../lib/entries";
 import type { BreadcrumbEntry } from "./Breadcrumb";
 
 export interface SidebarProps {
@@ -305,9 +305,9 @@ export default function Sidebar({
   const fetchNodeChildren = useCallback(async (nodeId: number) => {
     setLoadingMap((prev) => ({ ...prev, [nodeId]: true }));
     try {
-      const res = await getTreeNode(nodeId);
-      if (res.ok) {
-        setChildrenMap((prev) => ({ ...prev, [nodeId]: res.children }));
+      const res = await tryBridge(bridge.getTreeNode({ nodeId }).then(toPlain));
+      if (res.ok && res.data.ok) {
+        setChildrenMap((prev) => ({ ...prev, [nodeId]: res.data.children }));
       }
     } finally {
       setLoadingMap((prev) => ({ ...prev, [nodeId]: false }));

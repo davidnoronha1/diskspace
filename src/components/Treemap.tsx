@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { compressAreas, squarify } from "../hooks/useTreemapLayout";
-import { getNodePath, getTreeNode, openNodeWithDefaultApp, type TreeNodeChild } from "../services/diskscan";
+import { bridge, toPlain, tryBridge, type TreeNodeChild } from "../aerogel-types";
 import { humanSize } from "../lib/format";
-import { isHiddenName } from "../lib/entries";
+import { isHiddenName, openNodeWithDefaultApp } from "../lib/entries";
 import { getColorForChild, type ColorSchemeId } from "../lib/colorSchemes";
 
 const HOVER_DEBOUNCE_MS = 150;
@@ -185,15 +185,14 @@ export default function Treemap({
     (nodeId: number) => {
       if (childrenCacheRef.current.has(nodeId) || pendingRef.current.has(nodeId)) return;
       pendingRef.current.add(nodeId);
-      getTreeNode(nodeId)
+      tryBridge(bridge.getTreeNode({ nodeId }).then(toPlain))
         .then((res) => {
           pendingRef.current.delete(nodeId);
-          if (!res.ok) return;
-          childrenCacheRef.current.set(nodeId, res.children);
+          if (!res.ok || !res.data.ok) return;
+          childrenCacheRef.current.set(nodeId, res.data.children);
           layoutCacheRef.current.delete(nodeId); // laid out on demand, at the right aspect
           requestDraw();
-        })
-        .catch(() => pendingRef.current.delete(nodeId));
+        });
     },
     [requestDraw],
   );
@@ -337,15 +336,14 @@ export default function Treemap({
         const needsRefresh = children.length === 0 || children.some((c) => !c.complete && !c.isAggregate);
         if (needsRefresh && !pendingRef.current.has(nodeId)) {
           pendingRef.current.add(nodeId);
-          getTreeNode(nodeId)
+          tryBridge(bridge.getTreeNode({ nodeId }).then(toPlain))
             .then((res) => {
               pendingRef.current.delete(nodeId);
-              if (!res.ok) return;
-              childrenCacheRef.current.set(nodeId, res.children);
+              if (!res.ok || !res.data.ok) return;
+              childrenCacheRef.current.set(nodeId, res.data.children);
               layoutCacheRef.current.delete(nodeId);
               requestDraw();
-            })
-            .catch(() => pendingRef.current.delete(nodeId));
+            });
         }
       }
     }
@@ -550,10 +548,10 @@ export default function Treemap({
           setHover((h) => (h && h.child.nodeId === hit.child.nodeId ? { ...h, path: cached } : h));
           return;
         }
-        getNodePath(hit.child.nodeId).then((res) => {
-          if (!res.ok) return;
-          hoverPathCacheRef.current.set(hit.child.nodeId, res.path);
-          setHover((h) => (h && h.child.nodeId === hit.child.nodeId ? { ...h, path: res.path } : h));
+        tryBridge(bridge.getNodePath({ nodeId: hit.child.nodeId })).then((res) => {
+          if (!res.ok || !res.data.ok) return;
+          hoverPathCacheRef.current.set(hit.child.nodeId, res.data.path);
+          setHover((h) => (h && h.child.nodeId === hit.child.nodeId ? { ...h, path: res.data.path } : h));
         });
       }, HOVER_DEBOUNCE_MS);
     },

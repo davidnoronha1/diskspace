@@ -1,5 +1,8 @@
 import { useCallback, useState } from "react";
-import { pickFolder } from "../services/diskscan";
+import { bridge, tryBridge } from "../aerogel-types";
+
+// Mirrors the status values in native/src/schema.h.
+const PICK_FOLDER_STATUS = ["OK", "CANCELLED", "UNAVAILABLE", "ERROR"] as const;
 
 const RECENT_PATHS_KEY = "diskspace.recentPaths";
 const MAX_RECENTS = 5;
@@ -50,15 +53,20 @@ export default function EntryView({ onScan }: EntryViewProps) {
     setPickerBusy(true);
     setError(null);
     try {
-      const result = await pickFolder();
-      if (result.status === "OK") {
-        scan(result.path);
-      } else if (result.status === "CANCELLED") {
+      const res = await tryBridge(bridge.pickFolder());
+      if (!res.ok) {
+        setError(res.error || "Folder picker failed");
+        return;
+      }
+      const status = PICK_FOLDER_STATUS[res.data.result] ?? "ERROR";
+      if (status === "OK") {
+        scan(res.data.path);
+      } else if (status === "CANCELLED") {
         // user backed out — do nothing
-      } else if (result.status === "UNAVAILABLE") {
+      } else if (status === "UNAVAILABLE") {
         setPickerUnavailable(true);
       } else {
-        setError(result.error || "Folder picker failed");
+        setError(res.data.error || "Folder picker failed");
       }
     } finally {
       setPickerBusy(false);

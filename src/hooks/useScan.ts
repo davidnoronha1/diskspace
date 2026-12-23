@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { scanDirectory } from "../services/diskscan";
+import { bridge } from "../aerogel-types";
 
 // How often to refetch the visible tree while a scan is running. start_scan's
-// promise only resolves once the whole walk is done (see diskscan.ts) — the
-// backend has no progress to poll — so incremental fill-in comes from calling
-// get_tree_node ourselves on a timer instead. That call is a normal fast
-// synchronous RPC and safe to run concurrently with an in-progress scan (see
-// scan.c's per-scan mutex), so this costs nothing the scan wasn't already
-// paying for.
+// promise only resolves once the whole walk is done — the backend has no
+// progress to poll — so incremental fill-in comes from calling get_tree_node
+// ourselves on a timer instead. That call is a normal fast synchronous RPC and
+// safe to run concurrently with an in-progress scan (see scan.c's per-scan
+// mutex), so this costs nothing the scan wasn't already paying for.
 const REFRESH_INTERVAL_MS = 500;
 
 export function useScan() {
@@ -38,7 +37,7 @@ export function useScan() {
       setRefreshTick((t) => t + 1); // paint the (still empty) root immediately
       intervalRef.current = window.setInterval(() => setRefreshTick((t) => t + 1), REFRESH_INTERVAL_MS);
 
-      scanDirectory(path)
+      bridge.startScan({ path })
         .then((result) => {
           if (!result.ok) setScanError("Failed to scan directory");
         })

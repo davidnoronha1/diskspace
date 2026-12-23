@@ -1,4 +1,4 @@
-import type { TreeNodeChild } from "../services/diskscan";
+import type { TreeNodeChild } from "../aerogel-types";
 
 export type ColorSchemeId =
   | "monochrome"

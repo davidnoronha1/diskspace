@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { openNodeWithDefaultApp, type TreeNodeChild } from "../services/diskscan";
+import type { TreeNodeChild } from "../aerogel-types";
+import { openNodeWithDefaultApp } from "../lib/entries";
 import { humanSize } from "../lib/format";
 
 export interface SearchBarProps {

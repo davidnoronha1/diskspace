@@ -18,24 +18,27 @@ build-proto:
 build-native:
 	cd native && zig build -Doptimize=ReleaseSmall
 
-run: build-native
+generate-types: build-native
+	../zig-out/bin/aerogel-tool types --library ./native/libnative.so --output ./src/aerogel-types.ts
+
+run: generate-types
 	$(MAKE) -C .. build
 	../zig-out/bin/aerogel \
 		--config ./aerogel.cfg.json
 
-run-firefox: build-native
+run-firefox: generate-types
 	$(MAKE) -C .. build
 	../zig-out/bin/aerogel \
 		--config ./aerogel.cfg.json \
 		--variant firefox
 
-run-macos: build-native
+run-macos: generate-types
 	$(MAKE) -C .. build
 	../zig-out/bin/aerogel \
 		--config ./aerogel.cfg.json \
 		--variant macos
 
-run-windows: build-native
+run-windows: generate-types
 	$(MAKE) -C .. build
 	../zig-out/bin/aerogel \
 		--config ./aerogel.cfg.json \
@@ -46,7 +49,7 @@ run-published:
 		--config ./aerogel.cfg.json
 
 # Runs with the built dist/ frontend served by aerogel (no separate Vite dev server needed)
-run-dist: build-native build-frontend
+run-dist: generate-types build-frontend
 	$(MAKE) -C .. build
 	../zig-out/bin/aerogel \
 		--config ./aerogel.cfg.json \
@@ -65,14 +68,14 @@ build-host:
 # A single self-extracting file: the aerogel host binary with diskspace's native lib and
 # built frontend (gzip-compressed solid tar archive) appended.
 # Runs standalone with zero flags and nothing else installed (`./diskspace-package`).
-package: build-native build-frontend build-host
+package: generate-types build-frontend build-host
 	$(MAKE) -C .. build
 	../zig-out/bin/aerogel-tool package \
 		--config ./aerogel.cfg.json \
 		--buildPackage ./diskspace-package \
 		--aerogelBinary ../zig-out/bin/aerogel-prod
 
-package-debug: build-native build-frontend
+package-debug: generate-types build-frontend
 	$(MAKE) -C .. build-debug
 	$(MAKE) -C .. build
 	../zig-out/bin/aerogel-tool package \
@@ -92,4 +95,4 @@ unpack:
 run-package: package
 	./diskspace-package
 
-build: build-native
+build: build-native generate-types
