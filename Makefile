@@ -2,7 +2,7 @@ AEROGEL := ../zig-out/bin/aerogel --config ./aerogel.cfg.json
 TOOL := ../zig-out/bin/aerogel-tool
 
 .PHONY: build build-native build-host generate-types build-frontend \
-	run run-firefox run-macos run-windows run-dist run-package \
+	run run-macos run-windows run-dist run-package \
 	package package-debug inspect unpack
 
 build: generate-types
@@ -27,7 +27,7 @@ build-frontend: generate-types node_modules
 run: generate-types node_modules
 	$(AEROGEL)
 
-run-firefox run-macos run-windows: run-%: generate-types node_modules
+run-macos run-windows: run-%: generate-types node_modules
 	$(AEROGEL) --variant $*
 
 # Aerogel serves the built dist/, without a Vite dev server.

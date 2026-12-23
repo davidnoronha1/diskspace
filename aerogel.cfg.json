@@ -40,9 +40,6 @@
 			"appDirectory": "./dist",
 			"autoRun": ""
 		},
-		"firefox": {
-			"browser": "firefox"
-		},
 		"macos": {
 			"loadLibrary": [ "./native/libnative.dylib" ]
 		},
