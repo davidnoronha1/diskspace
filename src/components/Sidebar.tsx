@@ -11,6 +11,7 @@ export interface SidebarProps {
   /** From the scanned root to the open folder. */
   trail: Crumb[];
   refreshTick: number;
+  scanning: boolean;
   hideHidden: boolean;
   /** Opens the folder at the end of `trail`, optionally zooming to one of its entries. */
   onNavigate: (trail: Crumb[], zoomTo?: number) => void;
@@ -89,7 +90,7 @@ function TreeRow({ node, parentTrail, tree }: { node: TreeNodeChild; parentTrail
       )}
       {isExpanded && children && visible.length === 0 && (
         <div class="sidebar-tree-empty" style={notePadding}>
-          (empty)
+          {node.complete ? "(empty)" : "Scanning..."}
         </div>
       )}
       {visible.map((child) => (
@@ -99,7 +100,7 @@ function TreeRow({ node, parentTrail, tree }: { node: TreeNodeChild; parentTrail
   );
 }
 
-export default function Sidebar({ trail, refreshTick, hideHidden, onNavigate, onClose }: SidebarProps) {
+export default function Sidebar({ trail, refreshTick, scanning, hideHidden, onNavigate, onClose }: SidebarProps) {
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set([0]));
   const [children, setChildren] = useState<Record<number, TreeNodeChild[]>>({});
   const [width, setWidth] = useState(300);
@@ -144,7 +145,7 @@ export default function Sidebar({ trail, refreshTick, hideHidden, onNavigate, on
     size: totalSize(children[0] ?? []),
     isDir: true,
     isSymlink: false,
-    complete: true,
+    complete: !scanning,
     isAggregate: false,
     isArchive: false,
   };

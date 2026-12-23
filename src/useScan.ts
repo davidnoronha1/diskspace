@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { bridge } from "./aerogel-types";
 import { errorText } from "./lib/tree";
 
@@ -12,6 +12,8 @@ export function useScan() {
   const [scanError, setScanError] = useState("");
   // Bumped whenever the visible tree nodes should be fetched again.
   const [refreshTick, setRefreshTick] = useState(0);
+  // Starting a scan replaces a running one, whose result no longer matters.
+  const latest = useRef(0);
   const refresh = () => setRefreshTick((t) => t + 1);
 
   useEffect(() => {
@@ -21,18 +23,21 @@ export function useScan() {
   }, [scanning]);
 
   const startScan = async (path: string) => {
+    const id = ++latest.current;
     setScanError("");
     setScanning(true);
     refresh();
+    let error = "";
     try {
       const { ok } = await bridge.startScan({ path });
-      if (!ok) setScanError("Failed to scan directory");
+      if (!ok) error = "Failed to scan directory";
     } catch (err) {
-      setScanError(errorText(err));
-    } finally {
-      setScanning(false);
-      refresh();
+      error = errorText(err);
     }
+    if (id !== latest.current) return;
+    setScanError(error);
+    setScanning(false);
+    refresh();
   };
 
   return { scanning, scanError, refreshTick, startScan };

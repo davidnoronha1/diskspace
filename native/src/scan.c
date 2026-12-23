@@ -14,21 +14,38 @@
 
 void start_scan_complete(uint32_t token, const scan_result *value);
 
+// The host runs one call at a time, so only start_scan and the unload hook replace this.
+// The scan's own fields are shared with its thread and guarded by its lock.
 static scan_state *g_scan = NULL;
-static char g_path_scratch[4096];
+static char g_path_scratch[4096]; // guarded by the current scan's lock
 
 // ---------------------------------------------------------------------------
 // Teardown
 // ---------------------------------------------------------------------------
 
-static void scan_state_free(scan_state *s) {
-    if (!s) return;
+// Stops the scan's thread and frees it. Returns whether the scan was cut short, in which case
+// its start_scan call has not been answered.
+static bool scan_state_free(scan_state *s) {
+    if (!s) return false;
+    atomic_store(&s->cancelled, true);
+    platform_thread_join(s->thread);
+    bool unanswered = !s->answered;
     platform_mutex_destroy(&s->lock);
     free(s->nodes);
     free(s->name_arena);
     free(s->root_path);
     free(s);
+    return unanswered;
 }
+
+#ifndef _WIN32
+// The daemon unloads this library when the app closes, possibly in the middle of a scan. Not
+// on Windows: joining a thread while a DLL unloads deadlocks on the loader lock.
+__attribute__((destructor)) static void stop_scan_on_unload(void) {
+    scan_state_free(g_scan);
+    g_scan = NULL;
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // Path reconstruction (caller holds s->lock)
@@ -76,384 +93,300 @@ static bool resolve_path(scan_state *s, uint32_t node_id, const char **out) {
 }
 
 // ---------------------------------------------------------------------------
-// Fast On-Demand Subtree Scanning (caller holds s->lock)
+// Scan thread
 // ---------------------------------------------------------------------------
+//
+// Lists every folder below the root, however large. It runs beside the bridge calls and only
+// takes the lock to add a batch of entries that it has already read from the disk, so the UI
+// can show the tree while it grows and is never held up by a big folder.
 
-// A directory's own subdirectories tracked for fair recursion in one call;
-// beyond this many, the excess is simply left unscanned (JIT-scanned
-// individually later, same as any other lazily-discovered folder) rather
-// than growing this unboundedly on the stack.
-#define MAX_FAIR_CHILDREN 1024
+#define SCAN_BATCH 256
 
-// Recursion depth guard, matching the old stack-based walker's 64-frame cap:
-// a filesystem cycle (bind mount) or pathological nesting shouldn't be able
-// to blow the stack. Symlinked dirs never reach here (they're sized as
-// leaves, never opened — see node_add call sites), so this guards against
-// depth, not cycles through symlinks.
-#define MAX_FAIR_DEPTH 64
-
-// Scans `dir_node_id`'s own immediate entries in full — never partially, so
-// a directory's own listing can never hide a sibling entry the way a
-// shared-budget depth-first walk would (see the historical bug this
-// replaced: whichever subdirectory readdir() returned first, e.g. ~/.local,
-// could consume an entire shared budget before the scan ever got back to
-// ~/Documents or ~/Downloads, and since the directory handle is closed once
-// the budget runs out, those unread siblings were gone for good, not just
-// deferred). Once this directory's own listing is read, each subdirectory
-// found gets a fair, pre-allocated share of whatever budget is left in
-// `*budget` to recurse into — `*budget` is shared by reference across the
-// whole call tree so the overall scan stays bounded, but no single branch
-// can starve its siblings out of the listing entirely the way DFS did.
-static void scan_dir_fair_locked(scan_state *s, uint32_t dir_node_id, uint32_t *budget, bool shallow, uint32_t depth) {
-    if (dir_node_id >= s->node_count) return;
-    if (s->nodes[dir_node_id].flags & NODE_FLAG_SCANNED) return;
-    if (s->nodes[dir_node_id].flags & NODE_FLAG_IS_ARCHIVE) return; // Archives are JIT-scanned in get_tree_node
-
-    const char *dir_path = NULL;
-    if (!resolve_path(s, dir_node_id, &dir_path) || !dir_path) {
-        s->nodes[dir_node_id].flags |= NODE_FLAG_SCANNED | NODE_FLAG_SUBTREE_DONE;
-        return;
+// Marks one piece of `node_id`'s work as finished: its own listing or one of its subfolders.
+// With the last piece the folder's size is final, which may finish its parent too.
+static void finish_piece_locked(scan_state *s, uint32_t node_id) {
+    while (--s->nodes[node_id].unfinished == 0) {
+        s->nodes[node_id].flags |= NODE_FLAG_SUBTREE_DONE;
+        if (node_id == 0) return;
+        node_id = s->nodes[node_id].parent;
     }
+}
 
-    char path_copy[4096];
-    size_t len = strlen(dir_path);
-    if (len >= sizeof(path_copy)) len = sizeof(path_copy) - 1;
-    memcpy(path_copy, dir_path, len);
-    path_copy[len] = '\0';
+static bool add_batch_locked(scan_state *s, uint32_t folder_id, const platform_dirent *entries, size_t count) {
+    uint64_t added = 0;
+    bool ok = true;
 
-    platform_dir *d = platform_opendir(path_copy);
-    if (!d) {
-        s->nodes[dir_node_id].flags |= NODE_FLAG_SCANNED | NODE_FLAG_SUBTREE_DONE;
-        return;
-    }
+    for (size_t i = 0; i < count; i++) {
+        const platform_dirent *e = &entries[i];
+        bool is_archive = !e->is_dir && is_archive_filename(e->name);
+        uint32_t id = node_add(s, folder_id, e->name, e->is_dir || is_archive, e->is_symlink);
+        if (id == INVALID_INDEX) {
+            ok = false;
+            break;
+        }
 
-    s->nodes[dir_node_id].flags |= NODE_FLAG_SCANNED;
-
-    uint32_t child_dir_ids[MAX_FAIR_CHILDREN];
-    uint32_t child_dir_count = 0;
-    uint64_t own_total = 0;
-    bool truncated = false;
-
-    platform_dirent entry;
-    while (platform_readdir(d, &entry)) {
-        if (*budget == 0) { truncated = true; break; }
-        (*budget)--;
-
-        if (entry.is_dir) {
-            uint32_t child_id = node_add(s, dir_node_id, entry.name, true, false);
-            if (child_id == INVALID_INDEX) { truncated = true; break; }
-            s->dirs_scanned++;
-
-            bool cross_boundary = entry.dev_id != s->root_dev || depth >= MAX_FAIR_DEPTH;
-            bool can_recurse = !shallow && !cross_boundary;
-
-            if (can_recurse && child_dir_count < MAX_FAIR_CHILDREN) {
-                child_dir_ids[child_dir_count++] = child_id;
-            } else {
-                s->nodes[child_id].size = 0;
-                if (cross_boundary && !shallow) {
-                    // Deliberately not auto-recursed (different filesystem,
-                    // or past the depth guard) — treat as a known-empty leaf
-                    // rather than re-attempting forever.
-                    s->nodes[child_id].flags |= NODE_FLAG_SCANNED | NODE_FLAG_SUBTREE_DONE;
-                }
-                // else: shallow mode, or simply too many sibling directories
-                // to track in this one call — left unscanned on purpose,
-                // JIT-scanned the next time it's specifically requested.
-            }
-        } else {
-            bool is_arch = is_archive_filename(entry.name);
-            uint32_t file_id = node_add(s, dir_node_id, entry.name, is_arch, entry.is_symlink);
-            if (file_id == INVALID_INDEX) { truncated = true; break; }
-            s->nodes[file_id].size = entry.size;
-            if (is_arch) {
-                s->nodes[file_id].flags |= NODE_FLAG_IS_ARCHIVE;
-            } else {
-                s->nodes[file_id].flags |= NODE_FLAG_SUBTREE_DONE;
-            }
-
-            own_total += entry.size;
-            s->bytes_scanned += entry.size;
+        scan_node *n = &s->nodes[id];
+        if (!e->is_dir) {
+            n->size = e->size;
+            n->flags |= NODE_FLAG_SUBTREE_DONE | (is_archive ? NODE_FLAG_IS_ARCHIVE : 0);
+            added += e->size;
             s->files_scanned++;
-        }
-    }
-    platform_closedir(d);
-
-    // Recurse into discovered subdirectories, each pre-allocated a fair
-    // share of what's left. No rollover of an unused share between
-    // siblings — that keeps this simple while still guaranteeing no sibling
-    // is skipped outright the way DFS-until-budget-runs-out was.
-    if (child_dir_count > 0 && *budget > 0) {
-        uint32_t share = *budget / child_dir_count;
-        if (share == 0) share = 1;
-        for (uint32_t i = 0; i < child_dir_count && *budget > 0; i++) {
-            uint32_t granted = share < *budget ? share : *budget;
-            uint32_t remaining = granted;
-            scan_dir_fair_locked(s, child_dir_ids[i], &remaining, shallow, depth + 1);
-            *budget -= (granted - remaining);
-            own_total += s->nodes[child_dir_ids[i]].size;
-        }
-    } else {
-        for (uint32_t i = 0; i < child_dir_count; i++) {
-            own_total += s->nodes[child_dir_ids[i]].size; // size 0, left unscanned
+        } else {
+            s->dirs_scanned++;
+            if (e->dev_id != s->root_dev) {
+                // Another filesystem (/proc, a mounted disk) is not part of this one's usage.
+                n->flags |= NODE_FLAG_SCANNED | NODE_FLAG_SUBTREE_DONE;
+            } else {
+                n->unfinished = 1;
+                s->nodes[folder_id].unfinished++;
+            }
         }
     }
 
-    s->nodes[dir_node_id].size = own_total;
-    if (!truncated) s->nodes[dir_node_id].flags |= NODE_FLAG_SUBTREE_DONE;
+    for (uint32_t id = folder_id;; id = s->nodes[id].parent) {
+        s->nodes[id].size += added;
+        if (id == 0) break;
+    }
+    return ok;
 }
 
-static void scan_subtree_fast_locked(scan_state *s, uint32_t root_node_id, uint32_t max_entries, bool shallow) {
-    uint32_t budget = max_entries;
-    scan_dir_fair_locked(s, root_node_id, &budget, shallow, 0);
+// The next folder to list, from `*cursor` on. Nodes are appended as they are found, so walking
+// them in order is breadth first: the top levels fill in before the deep ones.
+static bool next_folder(scan_state *s, uint32_t *cursor, char *path, size_t path_size, bool *path_ok) {
+    bool found = false;
+    platform_mutex_lock(&s->lock);
+    for (; !found && *cursor < s->node_count; (*cursor)++) {
+        scan_node *n = &s->nodes[*cursor];
+        if (!(n->flags & NODE_FLAG_IS_DIR) || (n->flags & (NODE_FLAG_SCANNED | NODE_FLAG_IS_ARCHIVE))) continue;
+        found = true;
+        n->flags |= NODE_FLAG_SCANNED;
+        const char *resolved;
+        *path_ok = resolve_path(s, *cursor, &resolved) && strlen(resolved) < path_size;
+        if (*path_ok) strcpy(path, resolved);
+    }
+    platform_mutex_unlock(&s->lock);
+    return found;
+}
 
-    // Bubble up size to ancestors if this node was deeper than root
-    uint64_t final_size = s->nodes[root_node_id].size;
-    if (root_node_id != 0) {
-        uint32_t parent = s->nodes[root_node_id].parent;
-        while (parent != INVALID_INDEX && parent < s->node_count) {
-            s->nodes[parent].size += final_size;
-            if (parent == 0) break;
-            parent = s->nodes[parent].parent;
+// False when memory ran out.
+static bool scan_all(scan_state *s, platform_dirent *batch) {
+    char path[sizeof g_path_scratch];
+    uint32_t cursor = 0;
+    bool ok = true, path_ok;
+
+    while (ok && next_folder(s, &cursor, path, sizeof path, &path_ok)) {
+        uint32_t folder_id = cursor - 1;
+        // A folder that cannot be opened (no permission, just deleted) counts as empty.
+        platform_dir *dir = path_ok ? platform_opendir(path) : NULL;
+        bool more = dir != NULL;
+        while (ok && more) {
+            size_t count = 0;
+            while (count < SCAN_BATCH && (more = platform_readdir(dir, &batch[count]))) {
+                count++;
+                if (atomic_load_explicit(&s->cancelled, memory_order_relaxed)) {
+                    platform_closedir(dir);
+                    return true;
+                }
+            }
+            platform_mutex_lock(&s->lock);
+            ok = add_batch_locked(s, folder_id, batch, count);
+            platform_mutex_unlock(&s->lock);
+        }
+        platform_closedir(dir);
+        if (atomic_load(&s->cancelled)) return true;
+
+        if (ok) {
+            platform_mutex_lock(&s->lock);
+            finish_piece_locked(s, folder_id);
+            platform_mutex_unlock(&s->lock);
         }
     }
+    return ok;
+}
+
+static void scan_thread(void *arg) {
+    scan_state *s = arg;
+    platform_dirent *batch = malloc(SCAN_BATCH * sizeof *batch);
+    bool ok = batch && scan_all(s, batch);
+    free(batch);
+    if (atomic_load(&s->cancelled)) return; // whoever cancelled answers the call
+
+    platform_mutex_lock(&s->lock);
+    scan_result result = {
+        .ok = ok,
+        .files_scanned = s->files_scanned,
+        .dirs_scanned = s->dirs_scanned,
+        .bytes_scanned = s->nodes[0].size,
+        .root_node_id = 0,
+    };
+    platform_mutex_unlock(&s->lock);
+    s->answered = true;
+    start_scan_complete(s->token, &result);
 }
 
 // ---------------------------------------------------------------------------
-// RPC: start_scan (fast initial scan of root)
+// RPC: start_scan (answered when the whole tree has been scanned)
 // ---------------------------------------------------------------------------
 
-void start_scan(const start_scan_request *input, uint32_t token) {
-    char path_buf[4096];
-    if (!ag_read_str((const uint8_t *)input, input->path, path_buf, sizeof path_buf) || !path_buf[0]) {
-        start_scan_complete(token, &(scan_result){ .ok = false });
-        return;
-    }
-    const char *path = path_buf;
-
+static bool begin_scan(const char *path, uint32_t token) {
     uint64_t root_dev;
     bool is_dir;
-    if (!platform_stat_root(path, &root_dev, &is_dir)) {
-        start_scan_complete(token, &(scan_result){ .ok = false });
-        return;
-    }
-
-    bool is_root_archive = !is_dir && is_archive_filename(path);
-    if (!is_dir && !is_root_archive) {
-        start_scan_complete(token, &(scan_result){ .ok = false });
-        return;
-    }
-
-    if (g_scan) {
-        scan_state_free(g_scan);
-        g_scan = NULL;
-    }
+    if (!platform_stat_root(path, &root_dev, &is_dir)) return false;
+    if (!is_dir && !is_archive_filename(path)) return false;
 
     scan_state *s = calloc(1, sizeof(scan_state));
-    if (!s) {
-        start_scan_complete(token, &(scan_result){ .ok = false });
-        return;
-    }
-    s->root_dev = root_dev;
-    s->root_path = strdup(path);
-    s->token = token;
-    if (!s->root_path) {
-        scan_state_free(s);
-        start_scan_complete(token, &(scan_result){ .ok = false });
-        return;
-    }
+    if (!s) return false;
     platform_mutex_init(&s->lock);
-
-    uint32_t root_id = node_add(s, 0, path, true, false);
-    if (root_id == INVALID_INDEX) {
+    s->root_dev = root_dev;
+    s->token = token;
+    s->root_path = strdup(path);
+    if (!s->root_path || node_add(s, 0, path, true, false) == INVALID_INDEX) {
         scan_state_free(s);
-        start_scan_complete(token, &(scan_result){ .ok = false });
-        return;
+        return false;
     }
 
-    if (is_root_archive) {
-        s->nodes[0].flags |= NODE_FLAG_IS_ARCHIVE;
-        scan_archive_locked(s, 0, path);
+    if (is_dir) {
+        s->nodes[0].unfinished = 1;
     } else {
-        scan_subtree_fast_locked(s, 0, 10000, true);
-
-        uint32_t top_level_dirs = 0;
-        for (uint32_t c = s->nodes[0].first_child; c != INVALID_INDEX; c = s->nodes[c].next_sibling) {
-            if ((s->nodes[c].flags & NODE_FLAG_IS_DIR) && !(s->nodes[c].flags & NODE_FLAG_IS_ARCHIVE)) top_level_dirs++;
-        }
-        if (top_level_dirs > 0) {
-            uint32_t per_dir_budget = 10000 / top_level_dirs;
-            if (per_dir_budget < 200) per_dir_budget = 200;
-            for (uint32_t c = s->nodes[0].first_child; c != INVALID_INDEX; c = s->nodes[c].next_sibling) {
-                if (!(s->nodes[c].flags & NODE_FLAG_IS_DIR) || (s->nodes[c].flags & NODE_FLAG_IS_ARCHIVE)) continue;
-                scan_subtree_fast_locked(s, c, per_dir_budget, false);
-            }
-        }
+        s->nodes[0].flags |= NODE_FLAG_IS_ARCHIVE;
+        scan_archive_locked(s, 0, path); // the thread then finds nothing left to list
     }
 
+    s->thread = platform_thread_start(scan_thread, s);
+    if (!s->thread) {
+        scan_state_free(s);
+        return false;
+    }
     g_scan = s;
+    return true;
+}
 
-    scan_result result = { 0 };
-    result.ok = true;
-    result.files_scanned = s->files_scanned;
-    result.dirs_scanned = s->dirs_scanned;
-    result.bytes_scanned = s->bytes_scanned;
-    result.root_node_id = 0;
+void start_scan(const start_scan_request *input, uint32_t token) {
+    if (g_scan) {
+        uint32_t old_token = g_scan->token;
+        bool unanswered = scan_state_free(g_scan);
+        g_scan = NULL;
+        if (unanswered) start_scan_complete(old_token, &(scan_result){ .ok = false });
+    }
 
-    start_scan_complete(token, &result);
+    char path[4096];
+    if (!ag_read_str((const uint8_t *)input, input->path, path, sizeof path) || !path[0] || !begin_scan(path, token)) {
+        start_scan_complete(token, &(scan_result){ .ok = false });
+    }
 }
 
 // ---------------------------------------------------------------------------
-// RPC: get_tree_node (fast on-demand scan of requested folder if not yet scanned)
+// RPC: get_tree_node (what is known of a folder so far; reads an archive on first use)
 // ---------------------------------------------------------------------------
+
+typedef struct {
+    uint64_t size;
+    uint32_t id;
+} child_ref;
+
+// Largest first; the newer entry first among equals, so the order is stable between calls.
+static int by_size_desc(const void *a, const void *b) {
+    const child_ref *x = a, *y = b;
+    if (x->size != y->size) return x->size < y->size ? 1 : -1;
+    return x->id < y->id ? 1 : x->id > y->id ? -1 : 0;
+}
+
+static void emit_child(aerogel_arena *a, scan_state *s, uint32_t children_off, uint32_t index, uint32_t id) {
+    // Copy the string first: it may move the arena.
+    aerogel_str name = ag_str(a, node_name(s, id));
+    const scan_node *n = &s->nodes[id];
+    *AG_AT(a, children_off, tree_node_child, index) = (tree_node_child){
+        .node_id = id,
+        .name = name,
+        .size = n->size,
+        .is_dir = (n->flags & NODE_FLAG_IS_DIR) != 0,
+        .is_symlink = (n->flags & NODE_FLAG_IS_SYMLINK) != 0,
+        .complete = (n->flags & NODE_FLAG_SUBTREE_DONE) != 0,
+        .is_archive = (n->flags & NODE_FLAG_IS_ARCHIVE) != 0,
+    };
+}
+
+static void tree_node_error(aerogel_arena *a, tree_node_children *output, const char *message) {
+    output->ok = false;
+    output->error = ag_str(a, message);
+}
 
 void get_tree_node(aerogel_arena *a, const get_tree_node_request *input, tree_node_children *output) {
     scan_state *s = g_scan;
+    uint32_t node_id = input->node_id & ~AGGREGATE_BIT;
+    bool is_aggregate_request = (input->node_id & AGGREGATE_BIT) != 0;
 
-    if (!s) {
-        output->ok = false;
-        output->error = ag_str(a, "Invalid node id");
-        output->total_child_count = 0;
-        return;
-    }
-
-    uint32_t req_id = input ? input->node_id : INVALID_INDEX;
-    bool is_aggregate_request = (req_id & AGGREGATE_BIT) != 0;
-    uint32_t node_id = is_aggregate_request ? (req_id & ~AGGREGATE_BIT) : req_id;
+    if (!s) return tree_node_error(a, output, "Invalid node id");
 
     platform_mutex_lock(&s->lock);
-
-    if (node_id >= s->node_count || node_id == AGGREGATE_NODE_ID) {
-        output->ok = false;
-        output->error = ag_str(a, "Invalid node id");
-        output->total_child_count = 0;
+    if (node_id >= s->node_count || !(s->nodes[node_id].flags & NODE_FLAG_IS_DIR)) {
+        bool exists = node_id < s->node_count;
         platform_mutex_unlock(&s->lock);
-        return;
+        return tree_node_error(a, output, exists ? "Node is not a directory" : "Invalid node id");
     }
-    if (!(s->nodes[node_id].flags & NODE_FLAG_IS_DIR)) {
-        output->ok = false;
-        output->error = ag_str(a, "Node is not a directory");
-        output->total_child_count = 0;
+
+    if ((s->nodes[node_id].flags & (NODE_FLAG_IS_ARCHIVE | NODE_FLAG_SCANNED)) == NODE_FLAG_IS_ARCHIVE) {
+        const char *path;
+        // The archive keeps its size on disk, which is what its parents add up.
+        uint64_t size_on_disk = s->nodes[node_id].size;
+        if (resolve_path(s, node_id, &path)) scan_archive_locked(s, node_id, path);
+        if (node_id != 0) s->nodes[node_id].size = size_on_disk;
+    }
+
+    uint32_t count = 0;
+    for (uint32_t c = s->nodes[node_id].first_child; c != INVALID_INDEX; c = s->nodes[c].next_sibling) count++;
+    child_ref *refs = malloc((count ? count : 1) * sizeof *refs);
+    if (!refs) {
         platform_mutex_unlock(&s->lock);
-        return;
+        return tree_node_error(a, output, "Out of memory");
     }
+    uint32_t filled = 0;
+    for (uint32_t c = s->nodes[node_id].first_child; c != INVALID_INDEX; c = s->nodes[c].next_sibling) {
+        refs[filled++] = (child_ref){ .size = s->nodes[c].size, .id = c };
+    }
+    output->complete = (s->nodes[node_id].flags & NODE_FLAG_SUBTREE_DONE) != 0;
+    platform_mutex_unlock(&s->lock);
 
-    // If not yet scanned, scan this folder quickly on-demand
-    if (!(s->nodes[node_id].flags & NODE_FLAG_SCANNED)) {
-        if (s->nodes[node_id].flags & NODE_FLAG_IS_ARCHIVE) {
-            const char *arch_path = NULL;
-            if (resolve_path(s, node_id, &arch_path) && arch_path) {
-                scan_archive_locked(s, node_id, arch_path);
-            } else {
-                s->nodes[node_id].flags |= NODE_FLAG_SCANNED | NODE_FLAG_SUBTREE_DONE;
-            }
-        } else {
-            scan_subtree_fast_locked(s, node_id, 10000, false);
+    // Not under the lock, so that sorting a huge folder does not hold up the scan. Nodes are
+    // never removed, so the ids stay valid.
+    qsort(refs, count, sizeof *refs, by_size_desc);
+
+    // A folder shows its largest children and one "N smaller items" entry; asking for that
+    // entry returns the ones after them.
+    uint32_t shown = count < MAX_CHILDREN ? count : MAX_CHILDREN;
+    uint32_t first = is_aggregate_request ? shown : 0;
+    uint32_t rest = count - shown;
+    uint32_t emit = !is_aggregate_request ? shown : rest < MAX_AGGREGATE_CHILDREN ? rest : MAX_AGGREGATE_CHILDREN;
+    bool has_aggregate = !is_aggregate_request && rest > 0;
+
+    platform_mutex_lock(&s->lock);
+    uint32_t children_off = AG_ARRAY(a, tree_node_child, emit + (has_aggregate ? 1 : 0), &output->children);
+    for (uint32_t i = 0; i < emit && !a->failed; i++) emit_child(a, s, children_off, i, refs[first + i].id);
+
+    if (has_aggregate && !a->failed) {
+        uint64_t rest_size = 0;
+        for (uint32_t i = shown; i < count; i++) rest_size += s->nodes[refs[i].id].size;
+
+        char label[64];
+        snprintf(label, sizeof label, "%u smaller items", rest);
+        aerogel_str name = ag_str(a, label);
+        if (!a->failed) {
+            *AG_AT(a, children_off, tree_node_child, emit) = (tree_node_child){
+                .node_id = AGGREGATE_BIT | node_id,
+                .name = name,
+                .size = rest_size,
+                .is_dir = true,
+                .complete = output->complete,
+                .is_aggregate = true,
+            };
         }
     }
-
-    static uint32_t all_ids[8192];
-    uint32_t all_count = 0;
-    uint64_t total_size_of_rest = 0;
-    uint32_t total_count = 0;
-
-    for (uint32_t child = s->nodes[node_id].first_child; child != INVALID_INDEX; child = s->nodes[child].next_sibling) {
-        total_count++;
-        if (all_count < 8192) {
-            all_ids[all_count++] = child;
-        } else {
-            total_size_of_rest += s->nodes[child].size;
-        }
-    }
-
-    // Sort by size desc
-    for (uint32_t i = 1; i < all_count; i++) {
-        uint32_t key = all_ids[i];
-        uint64_t key_size = s->nodes[key].size;
-        int j = (int)i - 1;
-        while (j >= 0 && s->nodes[all_ids[j]].size < key_size) {
-            all_ids[j + 1] = all_ids[j];
-            j--;
-        }
-        all_ids[j + 1] = key;
-    }
-
-    if (is_aggregate_request) {
-        // Return the smaller items starting after MAX_CHILDREN
-        uint32_t start_idx = all_count > MAX_CHILDREN ? MAX_CHILDREN : all_count;
-        uint32_t remaining = all_count - start_idx;
-        uint32_t emit_count = remaining < 2048 ? remaining : 2048;
-
-        uint32_t children_off = AG_ARRAY(a, tree_node_child, emit_count, &output->children);
-        if (a->failed) { platform_mutex_unlock(&s->lock); return; }
-
-        for (uint32_t i = 0; i < emit_count; i++) {
-            uint32_t id = all_ids[start_idx + i];
-            aerogel_str name = ag_str(a, node_name(s, id));
-            tree_node_child *c = AG_AT(a, children_off, tree_node_child, i);
-            c->node_id      = id;
-            c->name         = name;
-            c->size         = s->nodes[id].size;
-            c->is_dir       = (s->nodes[id].flags & NODE_FLAG_IS_DIR) != 0;
-            c->is_symlink   = (s->nodes[id].flags & NODE_FLAG_IS_SYMLINK) != 0;
-            c->complete     = (s->nodes[id].flags & NODE_FLAG_SUBTREE_DONE) != 0;
-            c->is_aggregate = false;
-            c->is_archive   = (s->nodes[id].flags & NODE_FLAG_IS_ARCHIVE) != 0;
-        }
-
-        output->ok = true;
-        output->error = ag_str(a, "");
-        output->total_child_count = remaining;
-        platform_mutex_unlock(&s->lock);
-        return;
-    }
-
-    uint32_t emit_count = all_count < MAX_CHILDREN ? all_count : MAX_CHILDREN;
-
-    for (uint32_t i = emit_count; i < all_count; i++) {
-        total_size_of_rest += s->nodes[all_ids[i]].size;
-    }
-
-    bool has_aggregate = total_count > emit_count;
-    uint32_t out_count = emit_count + (has_aggregate ? 1 : 0);
-
-    uint32_t children_off = AG_ARRAY(a, tree_node_child, out_count, &output->children);
-    if (a->failed) { platform_mutex_unlock(&s->lock); return; }
-
-    for (uint32_t i = 0; i < emit_count; i++) {
-        uint32_t id = all_ids[i];
-        aerogel_str name = ag_str(a, node_name(s, id));
-        tree_node_child *c = AG_AT(a, children_off, tree_node_child, i);
-        c->node_id      = id;
-        c->name         = name;
-        c->size         = s->nodes[id].size;
-        c->is_dir       = (s->nodes[id].flags & NODE_FLAG_IS_DIR) != 0;
-        c->is_symlink   = (s->nodes[id].flags & NODE_FLAG_IS_SYMLINK) != 0;
-        c->complete     = (s->nodes[id].flags & NODE_FLAG_SUBTREE_DONE) != 0;
-        c->is_aggregate = false;
-        c->is_archive   = (s->nodes[id].flags & NODE_FLAG_IS_ARCHIVE) != 0;
-    }
-
-    if (has_aggregate) {
-        char agg_label[64];
-        snprintf(agg_label, sizeof(agg_label), "%u smaller items", total_count - emit_count);
-        aerogel_str name = ag_str(a, agg_label);
-        tree_node_child *agg = AG_AT(a, children_off, tree_node_child, emit_count);
-        agg->node_id      = AGGREGATE_BIT | node_id;
-        agg->name         = name;
-        agg->size         = total_size_of_rest;
-        agg->is_dir       = true;
-        agg->is_symlink   = false;
-        agg->complete     = true;
-        agg->is_aggregate = true;
-        agg->is_archive   = false;
-    }
+    platform_mutex_unlock(&s->lock);
+    free(refs);
 
     output->ok = true;
     output->error = ag_str(a, "");
-    output->total_child_count = total_count;
-
-    platform_mutex_unlock(&s->lock);
+    output->total_child_count = is_aggregate_request ? rest : count;
 }
 
 // ---------------------------------------------------------------------------
@@ -482,9 +415,3 @@ void get_node_path(aerogel_arena *a, const get_node_path_request *input, node_pa
     }
     platform_mutex_unlock(&s->lock);
 }
-
-// ---------------------------------------------------------------------------
-// Cleanup export
-// ---------------------------------------------------------------------------
-
-// __aerogel_free_ptr lives in runtime/aerogel_export.h, emitted once per library.

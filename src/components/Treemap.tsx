@@ -3,7 +3,7 @@ import type { TreeNodeChild } from "../aerogel-types";
 import type { ColorSchemeId } from "../lib/colorSchemes";
 import { drawTile, type Tile } from "../lib/drawTile";
 import { compressAreas, squarify, type Rect } from "../lib/squarify";
-import { getChildren, getPath, openFile, sizeLabel, visibleEntries } from "../lib/tree";
+import { getFolder, getPath, openFile, sizeLabel, visibleEntries } from "../lib/tree";
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 20000;
@@ -50,7 +50,6 @@ export interface TreemapProps {
   hideHidden: boolean;
   colorScheme: ColorSchemeId;
   refreshTick: number;
-  scanning: boolean;
   /** A node to zoom to, e.g. a search result. */
   zoomTarget: number | null;
   onOpenFolder: (child: TreeNodeChild) => void;
@@ -69,7 +68,7 @@ function layoutSlots(entries: TreeNodeChild[], aspect: number): Slot[] {
 }
 
 export default function Treemap(props: TreemapProps) {
-  const { rootNodeId, entries, hideHidden, colorScheme, refreshTick, scanning, zoomTarget, onOpenFolder } = props;
+  const { rootNodeId, entries, hideHidden, colorScheme, refreshTick, zoomTarget, onOpenFolder } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -86,7 +85,9 @@ export default function Treemap(props: TreemapProps) {
     highlight: null as { nodeId: number; start: number } | null,
     children: new Map<number, TreeNodeChild[]>(),
     layouts: new Map<number, Layout>(),
+    complete: new Set<number>(), // folders whose `children` are final
     loading: new Set<number>(),
+    reload: new Set<number>(), // to load once more when the current load ends
     folded: new Set<number>(),
     drag: null as { x: number; y: number; view: View } | null,
     frame: 0,
@@ -109,13 +110,16 @@ export default function Treemap(props: TreemapProps) {
     if (s.loading.has(nodeId)) return;
     s.loading.add(nodeId);
     try {
-      s.children.set(nodeId, await getChildren(nodeId));
+      const { children, complete } = await getFolder(nodeId);
+      s.children.set(nodeId, children);
+      if (complete) s.complete.add(nodeId);
       s.layouts.delete(nodeId);
       requestDraw();
     } catch {
       // Drawn as a closed folder; the next frame that wants the children tries again.
     } finally {
       s.loading.delete(nodeId);
+      if (s.reload.delete(nodeId)) loadChildren(nodeId);
     }
   }
 
@@ -257,14 +261,15 @@ export default function Treemap(props: TreemapProps) {
     requestDraw();
   }, [entries]);
 
-  // Fetch unfinished subfolders again while the scan runs.
+  // Fetch the subfolders that the scan had not finished again. The last tick comes after the
+  // scan, so a load that is still under way then may be out of date.
   useEffect(() => {
-    if (!scanning) return;
-    for (const [nodeId, children] of s.children) {
-      const unfinished = children.length === 0 || children.some((c) => !c.complete && !c.isAggregate);
-      if (nodeId !== rootNodeId && unfinished) loadChildren(nodeId);
+    for (const nodeId of s.children.keys()) {
+      if (nodeId === rootNodeId || s.complete.has(nodeId)) continue;
+      if (s.loading.has(nodeId)) s.reload.add(nodeId);
+      else loadChildren(nodeId);
     }
-  }, [refreshTick, scanning]);
+  }, [refreshTick]);
 
   useEffect(requestDraw, [hideHidden, colorScheme]);
 

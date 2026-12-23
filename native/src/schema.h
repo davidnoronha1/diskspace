@@ -13,9 +13,10 @@
 AEROGEL_MESSAGE(start_scan_request,
     F(str, path))
 
-// The lone reply to start_scan — delivered once, whenever the background scan
-// thread finishes (or immediately, on a synchronous validation failure). No
-// live progress: scalar-only, so it can go through fn##_complete's flat
+// The lone reply to start_scan — delivered once: when the background scan has
+// covered the whole tree, or with ok = false when the path is not scannable,
+// memory ran out or a newer scan replaced this one. No live progress; the UI
+// reads the growing tree with get_tree_node meanwhile. Scalar-only, so it can go through fn##_complete's flat
 // memcpy (see aerogel_export.h) with no ag_str()/arena involved.
 AEROGEL_MESSAGE(scan_result,
     F(bool, ok)
@@ -43,7 +44,8 @@ AEROGEL_MESSAGE(tree_node_children,
     F(bool, ok)
     F(str,  error)
     A(tree_node_child, children)
-    F(u32,  total_child_count))
+    F(u32,  total_child_count)
+    F(bool, complete)) // false while the scan may still add to this folder
 
 AEROGEL_MESSAGE(get_node_path_request,
     F(u32, node_id))

@@ -2,12 +2,14 @@
 #define DISKSPACE_SCAN_INTERNAL_H
 
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include "platform_thread.h"
 
 #define MAX_CHILDREN 80
+#define MAX_AGGREGATE_CHILDREN 2048
 #define NAME_ARENA_INITIAL 65536
 #define NODES_INITIAL_CAP 4096
 #define MAX_PATH_DEPTH 256
@@ -28,6 +30,9 @@ typedef struct {
     uint32_t next_sibling;
     uint32_t name_offset; // NUL-terminated entry in name_arena
     uint64_t size;
+    // Folders the scan has not finished: the folder's own listing (1) plus its unfinished
+    // subfolders. At 0 the size is final and SUBTREE_DONE is set.
+    uint32_t unfinished;
     uint8_t flags;
 } scan_node;
 
@@ -39,30 +44,33 @@ typedef struct scan_state {
     uint32_t name_len, name_cap;
 
     uint32_t files_scanned, dirs_scanned;
-    uint64_t bytes_scanned;
 
     uint64_t root_dev;
     char *root_path;
 
     platform_mutex lock;
-    uint32_t token;
-
     bool oom;
+
+    platform_thread *thread;
+    uint32_t token;       // of the start_scan call that `thread` answers
+    bool answered;        // written by the thread, read after joining it
+    atomic_bool cancelled;
 } scan_state;
 
 static inline bool arena_add(scan_state *s, const char *name, uint32_t *out_offset) {
     size_t len = strlen(name);
-    uint32_t needed = s->name_len + (uint32_t)len + 1;
+    size_t needed = (size_t)s->name_len + len + 1;
     if (needed > s->name_cap) {
-        uint32_t new_cap = s->name_cap ? s->name_cap * 2 : NAME_ARENA_INITIAL;
+        size_t new_cap = s->name_cap ? s->name_cap : NAME_ARENA_INITIAL;
         while (new_cap < needed) new_cap *= 2;
-        char *grown = realloc(s->name_arena, new_cap);
+        if (new_cap > UINT32_MAX) new_cap = UINT32_MAX; // offsets are 32-bit
+        char *grown = needed <= new_cap ? realloc(s->name_arena, new_cap) : NULL;
         if (!grown) {
             s->oom = true;
             return false;
         }
         s->name_arena = grown;
-        s->name_cap = new_cap;
+        s->name_cap = (uint32_t)new_cap;
     }
     uint32_t offset = s->name_len;
     memcpy(s->name_arena + offset, name, len + 1);
@@ -77,6 +85,10 @@ static inline const char *node_name(scan_state *s, uint32_t node_id) {
 
 static inline uint32_t node_add(scan_state *s, uint32_t parent, const char *name, bool is_dir, bool is_symlink) {
     if (s->oom) return INVALID_INDEX;
+    if (s->node_count >= AGGREGATE_BIT) { // the top bit of an id has its own meaning
+        s->oom = true;
+        return INVALID_INDEX;
+    }
 
     if (s->node_count >= s->node_cap) {
         uint32_t new_cap = s->node_cap ? s->node_cap * 2 : NODES_INITIAL_CAP;
@@ -99,6 +111,7 @@ static inline uint32_t node_add(scan_state *s, uint32_t parent, const char *name
     n->next_sibling = INVALID_INDEX;
     n->name_offset = name_offset;
     n->size = 0;
+    n->unfinished = 0;
     n->flags = 0;
     if (is_dir) n->flags |= NODE_FLAG_IS_DIR;
     if (is_symlink) n->flags |= NODE_FLAG_IS_SYMLINK;

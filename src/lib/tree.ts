@@ -1,4 +1,4 @@
-import { bridge, toPlain, type TreeNodeChild } from "../aerogel-types";
+import { bridge, toPlain, type TreeNodeChild, type TreeNodeChildren } from "../aerogel-types";
 
 /** One step of the path from the scanned root to the open folder. */
 export interface Crumb {
@@ -8,12 +8,15 @@ export interface Crumb {
 
 export const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** A folder's or archive's children. Throws when the scanner cannot read it. */
-export async function getChildren(nodeId: number): Promise<TreeNodeChild[]> {
+/** What is known of a folder or archive so far; `complete` is false while the scan may still
+ *  add to it. Throws when the scanner cannot read it. */
+export async function getFolder(nodeId: number): Promise<TreeNodeChildren> {
   const res = await bridge.getTreeNode({ nodeId });
   if (!res.ok) throw new Error(res.error || "Failed to load folder contents");
-  return toPlain(res).children;
+  return toPlain(res);
 }
+
+export const getChildren = async (nodeId: number): Promise<TreeNodeChild[]> => (await getFolder(nodeId)).children;
 
 export async function getPath(nodeId: number): Promise<string> {
   const res = await bridge.getNodePath({ nodeId });

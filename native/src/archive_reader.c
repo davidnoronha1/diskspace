@@ -276,7 +276,6 @@ bool scan_archive_locked(void *state_ptr, uint32_t archive_node_id, const char *
                     s->nodes[file_id].size = entry_size;
                     s->nodes[file_id].flags |= NODE_FLAG_SUBTREE_DONE;
                     s->files_scanned++;
-                    s->bytes_scanned += entry_size;
                 }
             }
         }

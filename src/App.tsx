@@ -157,6 +157,7 @@ export default function App() {
             trail={trail}
             refreshTick={refreshTick}
             hideHidden={hideHidden}
+            scanning={scanning}
             onNavigate={navigate}
             onClose={() => setShowSidebar(false)}
           />
@@ -170,7 +171,6 @@ export default function App() {
             hideHidden={hideHidden}
             colorScheme={colorScheme}
             refreshTick={refreshTick}
-            scanning={scanning}
             zoomTarget={zoomTarget}
             onOpenFolder={(child) => navigate([...trail, { nodeId: child.nodeId, name: child.name }])}
           />
