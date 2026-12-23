@@ -1,98 +1,53 @@
-all: build
+AEROGEL := ../zig-out/bin/aerogel --config ./aerogel.cfg.json
+TOOL := ../zig-out/bin/aerogel-tool
 
-setup:
-	# No setup needed with Zig
+.PHONY: build build-native build-host generate-types build-frontend \
+	run run-firefox run-macos run-windows run-dist run-package \
+	package package-debug inspect unpack
 
-build-proto-js:
-	bunx protobufjs-cli --target static-module --wrap es6 -o ./src/proto/types.js ./app.proto
-	bunx pbts -o ./src/proto/types.d.ts ./src/proto/types.js
-	bunx protobufjs-cli --target json -o ./native/schemas.json ./app.proto
-
-build-proto-c:
-	protoc-c --c_out=./native/src ./app.proto
-
-build-proto:
-	$(MAKE) build-proto-js
-	$(MAKE) build-proto-c
+build: generate-types
 
 build-native:
 	cd native && zig build -Doptimize=ReleaseSmall
 
-generate-types: build-native
-	../zig-out/bin/aerogel-tool types --library ./native/libnative.so --output ./src/aerogel-types.ts
-
-run: generate-types
+build-host:
 	$(MAKE) -C .. build
-	../zig-out/bin/aerogel \
-		--config ./aerogel.cfg.json
 
-run-firefox: generate-types
-	$(MAKE) -C .. build
-	../zig-out/bin/aerogel \
-		--config ./aerogel.cfg.json \
-		--variant firefox
+# The typed bridge client, from the message layouts the native library publishes.
+generate-types: build-native build-host
+	$(TOOL) types --library ./native/libnative.so --output ./src/aerogel-types.ts
 
-run-macos: generate-types
-	$(MAKE) -C .. build
-	../zig-out/bin/aerogel \
-		--config ./aerogel.cfg.json \
-		--variant macos
+node_modules: package.json bun.lock
+	bun install
+	touch node_modules
 
-run-windows: generate-types
-	$(MAKE) -C .. build
-	../zig-out/bin/aerogel \
-		--config ./aerogel.cfg.json \
-		--variant windows
-
-run-published:
-	../zig-out/bin/aerogel \
-		--config ./aerogel.cfg.json
-
-# Runs with the built dist/ frontend served by aerogel (no separate Vite dev server needed)
-run-dist: generate-types build-frontend
-	$(MAKE) -C .. build
-	../zig-out/bin/aerogel \
-		--config ./aerogel.cfg.json \
-		--variant dist
-
-run-native: build-native
-	cd native && zig build dbg
-	./native/native-dbg
-
-build-frontend:
+build-frontend: generate-types node_modules
 	bun run build
 
-build-host:
+run: generate-types node_modules
+	$(AEROGEL)
+
+run-firefox run-macos run-windows: run-%: generate-types node_modules
+	$(AEROGEL) --variant $*
+
+# Aerogel serves the built dist/, without a Vite dev server.
+run-dist: build-frontend
+	$(AEROGEL) --variant dist
+
+# A single self-extracting file: the aerogel host with the native library and the built
+# frontend appended. Runs on its own (`./diskspace-package`).
+package: build-frontend
 	$(MAKE) -C .. build-prod
+	$(TOOL) package --config ./aerogel.cfg.json \
+		--buildPackage ./diskspace-package --aerogelBinary ../zig-out/bin/aerogel-prod
 
-# A single self-extracting file: the aerogel host binary with diskspace's native lib and
-# built frontend (gzip-compressed solid tar archive) appended.
-# Runs standalone with zero flags and nothing else installed (`./diskspace-package`).
-package: generate-types build-frontend build-host
-	$(MAKE) -C .. build
-	../zig-out/bin/aerogel-tool package \
-		--config ./aerogel.cfg.json \
-		--buildPackage ./diskspace-package \
-		--aerogelBinary ../zig-out/bin/aerogel-prod
-
-package-debug: generate-types build-frontend
+package-debug: build-frontend
 	$(MAKE) -C .. build-debug
-	$(MAKE) -C .. build
-	../zig-out/bin/aerogel-tool package \
-		--config ./aerogel.cfg.json \
-		--debug \
-		--buildPackage ./diskspace-package-debug \
-		--aerogelBinary ../zig-out/bin/aerogel-debug
+	$(TOOL) package --config ./aerogel.cfg.json --debug \
+		--buildPackage ./diskspace-package-debug --aerogelBinary ../zig-out/bin/aerogel-debug
 
-inspect:
-	$(MAKE) -C .. build
-	../zig-out/bin/aerogel-tool inspect ./diskspace-package
-
-unpack:
-	$(MAKE) -C .. build
-	../zig-out/bin/aerogel-tool unpack ./diskspace-package
+inspect unpack:
+	$(TOOL) $@ ./diskspace-package
 
 run-package: package
 	./diskspace-package
-
-build: build-native generate-types

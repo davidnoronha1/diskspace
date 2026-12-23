@@ -1,14 +1,7 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import preact from "@preact/preset-vite";
+import { defineConfig } from "vite";
 
-// https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
-  server: {
-    port: process.env.PORT ? parseInt(process.env.PORT, 10) : 5174,
-    strictPort: false,
-  },
-  build: {
-    sourcemap: false,
-  },
-})
+  plugins: [preact()],
+  server: { port: 5174 }, // the port aerogel.cfg.json opens
+});

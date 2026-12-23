@@ -12,7 +12,7 @@ DiskSpace is a high-performance disk usage visualizer and in-memory archive insp
 - **On-Demand Aggregate Explosion**: Grouped "N smaller items" summary tiles dynamically explode into individual items as the user zooms into specific subdirectories.
 - **Single-File Preview Extraction**: Double-clicking any file nested inside a compressed archive extracts only that individual file to a temporary preview path and opens it in the system default application (`xdg-open` / OS viewer).
 - **Search and Navigation**: Instant `⌘F` / `Ctrl+F` query filtering, keyboard traversal, and breadcrumb drill-down.
-- **Theme Engine**: Built-in Monochrome, Pastel, Emerald, Sunset, Midnight, and Category color palettes.
+- **Theme Engine**: Built-in Monochrome, File Types, Ocean, Sunset, Cyberpunk, and Forest color schemes.
 
 ---
 
@@ -20,10 +20,9 @@ DiskSpace is a high-performance disk usage visualizer and in-memory archive insp
 
 ```mermaid
 flowchart TD
-    subgraph Frontend ["Web UI (React + Canvas)"]
+    subgraph Frontend ["Web UI (Preact + Canvas)"]
         UI["Treemap Canvas View"]
-        Hook["useScan / Services"]
-        BridgeClient["window.aerogel / JS Bridge"]
+        BridgeClient["Typed client (src/aerogel-types.ts)"]
     end
 
     subgraph Host ["Aerogel Runtime (Zig)"]
@@ -37,8 +36,7 @@ flowchart TD
         Arena["Flat Arena Allocator"]
     end
 
-    UI --> Hook
-    Hook --> BridgeClient
+    UI --> BridgeClient
     BridgeClient <-->|"Binary RPC"| WS
     WS <--> BridgeServer
     BridgeServer <-->|"C ABI / dlopen"| Native
@@ -64,12 +62,12 @@ make package
 For local development with live frontend hot reloading:
 
 ```bash
-# Terminal 1: Run Vite dev server
-bun run dev
-
-# Terminal 2: Run Aerogel host
-../zig-out/bin/aerogel --config aerogel.cfg.json
+bun install
+make run        # builds the native library, regenerates src/aerogel-types.ts, starts Vite and the app
+make run-dist   # the same with the built frontend instead of the Vite dev server
 ```
+
+`src/aerogel-types.ts` is generated from the native library (`make generate-types`); don't edit it.
 
 ---
 

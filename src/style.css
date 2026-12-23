@@ -1,3 +1,64 @@
+:root {
+	font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	line-height: 1.5;
+	font-weight: 400;
+
+	color: #f4f4f5;
+	background-color: #09090b;
+
+	font-synthesis: none;
+	text-rendering: optimizeLegibility;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+body {
+	margin: 0;
+	min-width: 320px;
+	min-height: 100vh;
+	background: #09090b;
+	overflow: hidden;
+}
+
+#root {
+	width: 100vw;
+	height: 100vh;
+	overflow: hidden;
+}
+
+button {
+	border-radius: 6px;
+	border: 1px solid #27272a;
+	padding: 0.5em 1em;
+	font-size: 0.875rem;
+	font-weight: 500;
+	font-family: inherit;
+	background-color: #18181b;
+	color: #f4f4f5;
+	cursor: pointer;
+	transition: all 0.15s ease;
+}
+
+button:hover {
+	background-color: #27272a;
+	border-color: #3f3f46;
+}
+
+button:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+button:disabled:hover {
+	background-color: #18181b;
+	border-color: #27272a;
+}
+
+button:focus-visible {
+	outline: 2px solid #ffffff;
+	outline-offset: 2px;
+}
+
 .app-container {
 	display: flex;
 	flex-direction: column;
@@ -213,46 +274,6 @@
 .breadcrumb__sep {
 	color: #52525b;
 	font-size: 12px;
-}
-
-/* --- toolbar actions --- */
-
-.toolbar-actions {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.toolbar-actions button {
-	padding: 4px 10px;
-	font-size: 12px;
-	border-radius: 4px;
-}
-
-.toolbar-actions__danger {
-	background: #1c1012;
-	color: #f87171;
-	border: 1px solid #451a1a;
-}
-
-.toolbar-actions__danger:hover {
-	background: #2a1417;
-	border-color: #7f1d1d;
-	color: #fca5a5;
-}
-
-.toolbar-actions__confirm {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	font-size: 12px;
-	color: #f87171;
-	padding: 0 4px;
-}
-
-.toolbar-actions__message {
-	font-size: 12px;
-	color: #e4e4e7;
 }
 
 /* --- treemap --- */
@@ -499,83 +520,15 @@
 	border-color: #27272a;
 }
 
-/* --- size threshold slider --- */
-
-.size-slider {
-	display: flex;
-	align-items: center;
-	gap: 7px;
-	padding: 3px 8px;
-	background: #18181b;
-	border: 1px solid #27272a;
-	border-radius: 5px;
-	font-size: 11px;
-	color: #a1a1aa;
-}
-
-.size-slider__label {
-	color: #71717a;
-	white-space: nowrap;
-	font-weight: 500;
-}
-
-.size-slider__input {
-	-webkit-appearance: none;
-	appearance: none;
-	width: 68px;
-	height: 4px;
-	background: #27272a;
-	border-radius: 2px;
-	outline: none;
-	cursor: pointer;
-}
-
-.size-slider__input::-webkit-slider-thumb {
-	-webkit-appearance: none;
-	appearance: none;
-	width: 12px;
-	height: 12px;
-	border-radius: 50%;
-	background: #f4f4f5;
-	cursor: pointer;
-	border: 1px solid #71717a;
-	transition: transform 0.1s, background 0.1s;
-}
-
-.size-slider__input::-webkit-slider-thumb:hover {
-	transform: scale(1.2);
-	background: #ffffff;
-}
-
-.size-slider__input::-moz-range-thumb {
-	width: 12px;
-	height: 12px;
-	border-radius: 50%;
-	background: #f4f4f5;
-	cursor: pointer;
-	border: 1px solid #71717a;
-}
-
-.size-slider__value {
-	color: #f4f4f5;
-	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-	font-size: 11px;
-	min-width: 52px;
-	text-align: left;
-	font-weight: 500;
-}
-
 /* --- search bar & popup --- */
 
-.search-bar-container,
-.search-bar {
+.search-bar-container {
 	position: relative;
 	display: flex;
 	align-items: center;
 }
 
-.search-trigger-btn,
-.search-bar__trigger {
+.search-trigger-btn {
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -593,17 +546,13 @@
 }
 
 .search-trigger-btn:hover,
-.search-trigger-btn--active,
-.search-bar__trigger:hover,
-.search-bar__trigger--active {
+.search-trigger-btn--active {
 	color: #ffffff;
 	background: #27272a;
 	border-color: #3f3f46;
 }
 
-.search-trigger-btn__icon,
-.search-bar__trigger-icon,
-.search-bar__icon {
+.search-trigger-btn__icon {
 	width: 14px;
 	height: 14px;
 	max-width: 14px;
@@ -612,19 +561,16 @@
 	flex-shrink: 0;
 }
 
-.search-trigger-btn__text,
-.search-bar__trigger-text {
+.search-trigger-btn__text {
 	font-size: 12px;
 	color: #a1a1aa;
 }
 
-.search-trigger-btn:hover .search-trigger-btn__text,
-.search-bar__trigger:hover .search-bar__trigger-text {
+.search-trigger-btn:hover .search-trigger-btn__text {
 	color: #f4f4f5;
 }
 
-.search-trigger-btn__shortcut,
-.search-bar__trigger-shortcut {
+.search-trigger-btn__shortcut {
 	font-size: 10px;
 	padding: 1px 4px;
 	background: #202024;
@@ -661,7 +607,6 @@
 	}
 }
 
-.search-popup__header,
 .search-popup__input-wrap {
 	display: flex;
 	align-items: center;
@@ -671,8 +616,7 @@
 	border-bottom: 1px solid #24242a;
 }
 
-.search-popup__search-icon,
-.search-popup__input-icon {
+.search-popup__search-icon {
 	width: 14px;
 	height: 14px;
 	color: #71717a;
@@ -752,6 +696,8 @@
 }
 
 .search-popup__item-type {
+	font-size: 14px;
+	line-height: 1;
 	display: flex;
 	align-items: center;
 	justify-content: center;

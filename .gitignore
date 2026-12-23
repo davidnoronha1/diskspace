@@ -1,0 +1,6 @@
+node_modules/
+dist/
+diskspace-package*
+native/.zig-cache/
+native/libnative.*
+native/native.dll
