@@ -1,3 +1,4 @@
+import { Button, ProgressBar, Toolbar } from "@md/ui";
 import { useEffect, useState } from "preact/hooks";
 import type { TreeNodeChild } from "./aerogel-types";
 import ColorSchemeSelector from "./components/ColorSchemeSelector";
@@ -84,17 +85,17 @@ export default function App() {
 
   return (
     <div class="app-container">
-      <div class="toolbar">
+      <Toolbar class="toolbar">
         <div class="toolbar__left">
-          <button
-            class={`toolbar__sidebar-btn ${showSidebar ? "toolbar__sidebar-btn--active" : ""}`}
+          <Button
+            active={showSidebar}
             onClick={() => setShowSidebar(!showSidebar)}
             title={showSidebar ? "Hide file tree sidebar" : "Show file tree sidebar"}
             aria-label="Toggle file tree sidebar"
           >
             <Icon name="sidebar" class="toolbar__sidebar-icon" />
             <span>Tree</span>
-          </button>
+          </Button>
           <div class="breadcrumb">
             {trail.map((crumb, i) => {
               const isLast = i === trail.length - 1;
@@ -123,11 +124,9 @@ export default function App() {
             <input type="checkbox" checked={hideHidden} onChange={(e) => setHideHidden(e.currentTarget.checked)} />
             <span>Hide hidden</span>
           </label>
-          <button class="toolbar__new-scan" onClick={() => setRootPath(null)}>
-            New Scan
-          </button>
+          <Button onClick={() => setRootPath(null)}>New Scan</Button>
         </div>
-      </div>
+      </Toolbar>
 
       {scanning && (
         <div class="scan-status-container">
@@ -143,9 +142,7 @@ export default function App() {
               </div>
             )}
           </div>
-          <div class="scan-progress-track">
-            <div class="scan-progress-bar" />
-          </div>
+          <ProgressBar pulsate thin aria-label="Scanning filesystem" />
         </div>
       )}
       {scanError && <div class="app-error">{scanError}</div>}

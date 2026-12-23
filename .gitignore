@@ -1,6 +1,9 @@
 node_modules/
 dist/
+*.tsbuildinfo
 diskspace-package*
 native/.zig-cache/
 native/libnative.*
 native/native.dll
+.DS_Store
+*.log
