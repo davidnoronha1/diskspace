@@ -4,30 +4,12 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const strip = b.option(bool, "strip", "Strip debug symbols") orelse (optimize != .debug);
-    const target_os = target.result.os.tag;
 
-    var c_files: std.ArrayList([]const u8) = .empty;
-    defer c_files.deinit(b.allocator);
-
-    c_files.appendSlice(b.allocator, &.{
-        "exports.c",
-        "scan.c",
-        "archive_reader.c",
-        "os_hooks.c",
-        "platform_thread.c",
-    }) catch @panic("OOM");
-
-    if (target_os == .windows) {
-        c_files.append(b.allocator, "fs_scan_windows.c") catch @panic("OOM");
-        c_files.append(b.allocator, "os_hooks_windows.c") catch @panic("OOM");
-    } else {
-        c_files.append(b.allocator, "fs_scan_posix.c") catch @panic("OOM");
-        if (target_os == .macos) {
-            c_files.append(b.allocator, "os_hooks_macos.c") catch @panic("OOM");
-        } else {
-            c_files.append(b.allocator, "os_hooks_linux.c") catch @panic("OOM");
-        }
-    }
+    const os_files: []const []const u8 = switch (target.result.os.tag) {
+        .windows => &.{ "fs_scan_windows.c", "os_hooks_windows.c" },
+        .macos => &.{ "fs_scan_posix.c", "os_hooks_macos.c" },
+        else => &.{ "fs_scan_posix.c", "os_hooks_linux.c" },
+    };
 
     const mod = b.createModule(.{
         .target = target,
@@ -39,7 +21,10 @@ pub fn build(b: *std.Build) void {
     mod.addIncludePath(b.path("../../runtime"));
     mod.addCSourceFiles(.{
         .root = b.path("src"),
-        .files = c_files.items,
+        .files = std.mem.concat(b.allocator, []const u8, &.{
+            &.{ "exports.c", "scan.c", "archive_reader.c", "os_hooks.c", "platform_thread.c" },
+            os_files,
+        }) catch @panic("OOM"),
         .flags = &.{ "-Wall", "-Wextra", "-std=c11" },
     });
 
@@ -49,12 +34,7 @@ pub fn build(b: *std.Build) void {
         .linkage = .dynamic,
     });
 
-    const lib_dest = if (target_os == .windows)
-        "native.dll"
-    else if (target_os == .macos)
-        "libnative.dylib"
-    else
-        "libnative.so";
+    const lib_dest = b.fmt("{s}native{s}", .{ target.result.libPrefix(), target.result.dynamicLibSuffix() });
 
     const copy_to_native = b.addUpdateSourceFiles();
     copy_to_native.addCopyFileToSource(lib.getEmittedBin(), lib_dest);
