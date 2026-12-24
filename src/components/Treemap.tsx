@@ -1,3 +1,4 @@
+import { Button, Card, Text } from "@radix-ui/themes";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { TreeNodeChild } from "../aerogel-types";
 import type { ColorSchemeId } from "../lib/colorSchemes";
@@ -401,30 +402,41 @@ export default function Treemap(props: TreemapProps) {
       />
 
       <div class={styles.zoom}>
-        <span>
-          {zoomed
-            ? `${zoomLabel.toFixed(1)}×`
-            : "scroll to zoom · drag to pan · click to open · right-click header to fold · double-click to zoom in"}
-        </span>
-        {zoomed && (
-          <button class={styles.zoomReset} onClick={() => animateTo({ scale: 1, tx: 0, ty: 0 })}>
-            reset
-          </button>
+        {zoomed ? (
+          <>
+            {zoomLabel.toFixed(1)}×
+            <Button size="1" variant="soft" color="gray" onClick={() => animateTo({ scale: 1, tx: 0, ty: 0 })}>
+              Reset
+            </Button>
+          </>
+        ) : (
+          "scroll to zoom · drag to pan · click to open · right-click header to fold · double-click to zoom in"
         )}
       </div>
 
       {hover && !dragging && (
-        <div class={styles.tooltip} style={{ left: `${hover.x + 16}px`, top: `${hover.y + 16}px` }}>
-          <div class={styles.tooltipName}>{hover.child.name}</div>
-          <div class={styles.tooltipSize}>
-            {sizeLabel(hover.child)}
-            {hover.child.isArchive ? " · Archive" : hover.child.isDir ? " · Folder" : " · File"}
-          </div>
-          {!hover.child.isAggregate && (
-            <div class={styles.tooltipPath}>{hoverPath?.nodeId === hover.child.nodeId ? hoverPath.path : "…"}</div>
-          )}
-        </div>
+        <TileTooltip {...hover} path={hoverPath?.nodeId === hover.child.nodeId ? hoverPath.path : "…"} />
       )}
     </div>
+  );
+}
+
+/** Follows the pointer. The tiles are drawn on a canvas, so a Radix tooltip has nothing to attach to. */
+function TileTooltip({ child, x, y, path }: { child: TreeNodeChild; x: number; y: number; path: string }) {
+  const kind = child.isArchive ? "Archive" : child.isDir ? "Folder" : "File";
+  return (
+    <Card className={styles.tooltip} style={{ left: `${x + 16}px`, top: `${y + 16}px` }}>
+      <Text as="div" size="2" weight="bold">
+        {child.name}
+      </Text>
+      <Text as="div" size="1">
+        {sizeLabel(child)} · {kind}
+      </Text>
+      {!child.isAggregate && (
+        <Text as="div" size="1" color="gray">
+          {path}
+        </Text>
+      )}
+    </Card>
   );
 }

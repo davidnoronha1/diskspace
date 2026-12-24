@@ -1,8 +1,8 @@
-import { Button, Input, StartCard } from "@aerogel/ui";
+import { StartCard } from "@aerogel/ui";
+import { Button, Callout, Flex, Text, TextField } from "@radix-ui/themes";
 import { useState } from "preact/hooks";
 import { bridge } from "../aerogel-types";
 import { errorText } from "../lib/tree";
-import styles from "./EntryView.module.css";
 
 const RECENT_PATHS_KEY = "diskspace.recentPaths";
 const MAX_RECENTS = 5;
@@ -20,8 +20,41 @@ function loadRecents(): string[] {
   }
 }
 
+function Recents({ paths, onOpen }: { paths: string[]; onOpen: (path: string) => void }) {
+  return (
+    <Flex direction="column" gap="4">
+      {paths.map((path) => (
+        <Button key={path} variant="ghost" color="gray" style={{ justifyContent: "flex-start" }} onClick={() => onOpen(path)}>
+          <Text truncate>{path}</Text>
+        </Button>
+      ))}
+    </Flex>
+  );
+}
+
+function PathForm({ onSubmit }: { onSubmit: (path: string) => void }) {
+  const [path, setPath] = useState("");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(path);
+      }}
+    >
+      <Text size="2" color="gray">
+        No native folder picker is available on this system (tried zenity/kdialog).
+      </Text>
+      <Flex gap="2" mt="2">
+        <Flex asChild flexGrow="1">
+          <TextField.Root placeholder="/path/to/scan" value={path} onInput={(e) => setPath(e.currentTarget.value)} />
+        </Flex>
+        <Button variant="soft">Scan</Button>
+      </Flex>
+    </form>
+  );
+}
+
 export default function EntryView({ onScan }: { onScan: (path: string) => void }) {
-  const [manualPath, setManualPath] = useState("");
   const [pickerUnavailable, setPickerUnavailable] = useState(false);
   const [pickerBusy, setPickerBusy] = useState(false);
   const [error, setError] = useState("");
@@ -51,47 +84,26 @@ export default function EntryView({ onScan }: { onScan: (path: string) => void }
   };
 
   return (
-    <div class={styles.view}>
+    <Flex align="center" justify="center" height="100vh">
       <StartCard
         title="diskspace"
-        titleId="entry-title"
         subtitle="Pick a folder to scan and visualize as a treemap."
         actions={
-          <Button variant="primary" onClick={pick} disabled={pickerBusy}>
-            {pickerBusy ? "Opening picker…" : "Choose Folder…"}
+          <Button onClick={pick} loading={pickerBusy}>
+            Choose Folder…
           </Button>
         }
-        recents={
-          recents.length > 0 && (
-            <ul class={styles.recentsList}>
-              {recents.map((path) => (
-                <li key={path}>
-                  <button type="button" class={styles.recentItem} onClick={() => scan(path)}>
-                    {path}
-                  </button>
-                </li>
-              ))}
-            </ul>
+        recents={recents.length > 0 && <Recents paths={recents} onOpen={scan} />}
+        error={
+          error && (
+            <Callout.Root color="red" size="1" role="alert">
+              <Callout.Text>{error}</Callout.Text>
+            </Callout.Root>
           )
         }
-        error={error && <p class={styles.error}>{error}</p>}
       >
-        {pickerUnavailable && (
-          <div class={styles.manual}>
-            <p>No native folder picker is available on this system (tried zenity/kdialog).</p>
-            <div class={styles.manualRow}>
-              <Input
-                type="text"
-                placeholder="/path/to/scan"
-                value={manualPath}
-                onInput={(e) => setManualPath(e.currentTarget.value)}
-                onKeyDown={(e) => e.key === "Enter" && scan(manualPath)}
-              />
-              <Button onClick={() => scan(manualPath)}>Scan</Button>
-            </div>
-          </div>
-        )}
+        {pickerUnavailable && <PathForm onSubmit={scan} />}
       </StartCard>
-    </div>
+    </Flex>
   );
 }

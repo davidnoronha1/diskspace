@@ -1,16 +1,17 @@
-import { Button, ProgressBar, Toolbar } from "@aerogel/ui";
+import { Box, Button, Callout, Checkbox, Flex, Separator, Text } from "@radix-ui/themes";
+import { PanelLeft } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import type { TreeNodeChild } from "./aerogel-types";
+import Breadcrumb from "./components/Breadcrumb";
 import ColorSchemeSelector from "./components/ColorSchemeSelector";
 import EntryView from "./components/EntryView";
-import { Icon } from "./components/Icon";
+import ScanStatus from "./components/ScanStatus";
 import SearchBar from "./components/SearchBar";
 import Sidebar from "./components/Sidebar";
 import Treemap from "./components/Treemap";
 import { COLOR_SCHEMES, type ColorSchemeId } from "./lib/colorSchemes";
-import { errorText, getChildren, humanSize, totalSize, visibleEntries, type Crumb } from "./lib/tree";
+import { errorText, getChildren, visibleEntries, type Crumb } from "./lib/tree";
 import { useScan } from "./useScan";
-import styles from "./App.module.css";
 
 const COLOR_SCHEME_KEY = "aerogel:diskspace:colorscheme";
 
@@ -33,6 +34,11 @@ export default function App() {
   const [colorScheme, setColorScheme] = useState(savedColorScheme);
 
   const nodeId = trail.at(-1)?.nodeId ?? 0;
+
+  const chooseColorScheme = (scheme: ColorSchemeId) => {
+    setColorScheme(scheme);
+    localStorage.setItem(COLOR_SCHEME_KEY, scheme);
+  };
 
   const scan = (path: string) => {
     startScan(path);
@@ -76,80 +82,40 @@ export default function App() {
     };
   }, [rootPath, nodeId, refreshTick]);
 
-  if (rootPath === null) {
-    return (
-      <div class={styles.app}>
-        <EntryView onScan={scan} />
-      </div>
-    );
-  }
+  if (rootPath === null) return <EntryView onScan={scan} />;
 
   return (
-    <div class={styles.app}>
-      <Toolbar class={styles.toolbar}>
-        <div class={styles.left}>
-          <Button
-            active={showSidebar}
-            onClick={() => setShowSidebar(!showSidebar)}
-            title={showSidebar ? "Hide file tree sidebar" : "Show file tree sidebar"}
-            aria-label="Toggle file tree sidebar"
-          >
-            <Icon name="sidebar" class={styles.sidebarIcon} />
-            <span>Tree</span>
-          </Button>
-          <div class={styles.breadcrumb}>
-            {trail.map((crumb, i) => {
-              const isLast = i === trail.length - 1;
-              return (
-                <span key={`${i}-${crumb.nodeId}`} class={styles.breadcrumbSegment}>
-                  <button class={styles.breadcrumbButton} disabled={isLast} onClick={() => navigate(trail.slice(0, i + 1))}>
-                    {crumb.name}
-                  </button>
-                  {!isLast && <span class={styles.breadcrumbSep}>/</span>}
-                </span>
-              );
-            })}
-          </div>
-        </div>
+    <Flex direction="column" height="100vh" overflow="hidden">
+      <Flex align="center" gap="3" px="3" py="2">
+        <Button
+          variant={showSidebar ? "soft" : "surface"}
+          color="gray"
+          aria-pressed={showSidebar}
+          title="Show or hide the file tree"
+          onClick={() => setShowSidebar(!showSidebar)}
+        >
+          <PanelLeft size={14} /> Tree
+        </Button>
+        <Breadcrumb trail={trail} onNavigate={navigate} />
+        <SearchBar entries={entries} onSelect={setZoomTarget} />
+        <ColorSchemeSelector value={colorScheme} onChange={chooseColorScheme} />
+        <Text as="label" size="2" wrap="nowrap" title="Hide dot-prefixed files and folders at every level">
+          <Checkbox checked={hideHidden} onCheckedChange={(checked) => setHideHidden(checked === true)} /> Hide hidden
+        </Text>
+        <Button variant="soft" onClick={() => setRootPath(null)}>
+          New Scan
+        </Button>
+      </Flex>
 
-        <div class={styles.right}>
-          <SearchBar entries={entries} onSelect={setZoomTarget} />
-          <ColorSchemeSelector
-            value={colorScheme}
-            onChange={(scheme) => {
-              setColorScheme(scheme);
-              localStorage.setItem(COLOR_SCHEME_KEY, scheme);
-            }}
-          />
-          <label class={styles.toggle} title="Hide dot-prefixed files and folders at every level">
-            <input type="checkbox" checked={hideHidden} onChange={(e) => setHideHidden(e.currentTarget.checked)} />
-            <span>Hide hidden</span>
-          </label>
-          <Button onClick={() => setRootPath(null)}>New Scan</Button>
-        </div>
-      </Toolbar>
+      {scanning && <ScanStatus path={rootPath} entries={entries} />}
+      {[scanError, treeError].filter(Boolean).map((error) => (
+        <Callout.Root key={error} color="red" size="1" role="alert">
+          <Callout.Text>{error}</Callout.Text>
+        </Callout.Root>
+      ))}
+      <Separator size="4" />
 
-      {scanning && (
-        <div class={styles.scanContainer}>
-          <div class={styles.scanBar}>
-            <div class={styles.scanInfo}>
-              <span class={styles.scanDot} aria-hidden="true" />
-              <span class={styles.scanLabel}>Scanning filesystem…</span>
-              <span class={styles.scanPath}>{rootPath}</span>
-            </div>
-            {entries.length > 0 && (
-              <div class={styles.scanStats}>
-                {entries.length} items · {humanSize(totalSize(entries))}
-              </div>
-            )}
-          </div>
-          <ProgressBar pulsate thin aria-label="Scanning filesystem" />
-        </div>
-      )}
-      {scanError && <div class={styles.error}>{scanError}</div>}
-      {treeError && <div class={styles.error}>{treeError}</div>}
-
-      <div class={styles.layout}>
+      <Flex flexGrow="1" minHeight="0">
         {showSidebar && (
           <Sidebar
             trail={trail}
@@ -157,11 +123,9 @@ export default function App() {
             hideHidden={hideHidden}
             scanning={scanning}
             onNavigate={navigate}
-            onClose={() => setShowSidebar(false)}
           />
         )}
-
-        <div class={styles.treemapColumn}>
+        <Box position="relative" flexGrow="1" minWidth="0">
           <Treemap
             key={nodeId}
             rootNodeId={nodeId}
@@ -173,12 +137,14 @@ export default function App() {
             onOpenFolder={(child) => navigate([...trail, { nodeId: child.nodeId, name: child.name }])}
           />
           {!scanning && !treeError && visibleEntries(entries, hideHidden).length === 0 && (
-            <div class={styles.empty}>
-              {entries.length === 0 ? "This folder has no files." : "Everything here is filtered out."}
-            </div>
+            <Flex position="absolute" inset="0" align="center" justify="center">
+              <Text color="gray">
+                {entries.length === 0 ? "This folder has no files." : "Everything here is filtered out."}
+              </Text>
+            </Flex>
           )}
-        </div>
-      </div>
-    </div>
+        </Box>
+      </Flex>
+    </Flex>
   );
 }

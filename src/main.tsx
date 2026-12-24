@@ -1,5 +1,10 @@
-import "@aerogel/ui/base.css";
+import { AppTheme } from "@aerogel/ui";
 import { render } from "preact";
 import App from "./App";
 
-render(<App />, document.getElementById("root")!);
+render(
+  <AppTheme>
+    <App />
+  </AppTheme>,
+  document.getElementById("root")!,
+);

@@ -1,49 +1,42 @@
-import { ListboxSelect } from "@aerogel/ui";
-import { COLOR_SCHEMES, type ColorSchemeId } from "../lib/colorSchemes";
-import { Icon } from "./Icon";
-import styles from "./ColorSchemeSelector.module.css";
+import { Box, Flex, Select, Text } from "@radix-ui/themes";
+import { COLOR_SCHEMES, type ColorSchemeDef, type ColorSchemeId } from "../lib/colorSchemes";
 
 export interface ColorSchemeSelectorProps {
   value: ColorSchemeId;
   onChange: (scheme: ColorSchemeId) => void;
 }
 
-export default function ColorSchemeSelector({ value, onChange }: ColorSchemeSelectorProps) {
-  const current = COLOR_SCHEMES.find((s) => s.id === value) ?? COLOR_SCHEMES[0];
-
+function SchemeName({ scheme }: { scheme: ColorSchemeDef }) {
   return (
-    <ListboxSelect
-      value={value}
-      onChange={(next) => onChange(next as ColorSchemeId)}
-      title="Theme & Colors"
-      class={styles.dropdown}
-      trigger={
-        <button
-          type="button"
-          class={styles.trigger}
-          title={`Color Scheme: ${current.label}`}
-        >
-          <span class={styles.swatchPreview}>
-            {current.previewColors.slice(0, 3).map((color) => (
-              <span key={color} class={styles.dot} style={{ backgroundColor: color }} />
-            ))}
-          </span>
-          <span class={styles.label}>{current.label}</span>
-          <Icon name="chevronDown" class={styles.chevron} />
-        </button>
-      }
-      options={COLOR_SCHEMES.map((scheme) => ({
-        value: scheme.id,
-        label: scheme.label,
-        description: scheme.description,
-        leading: (
-          <div class={styles.optionSwatches}>
-            {scheme.previewColors.map((color) => (
-              <span key={color} class={styles.optionSwatch} style={{ backgroundColor: color }} />
-            ))}
-          </div>
-        ),
-      }))}
-    />
+    <Flex as="span" align="center" gap="2">
+      <Flex as="span" gap="1">
+        {scheme.previewColors.map((color) => (
+          <Box as="span" key={color} width="8px" height="8px" style={{ background: color, borderRadius: 2 }} />
+        ))}
+      </Flex>
+      {scheme.label}
+    </Flex>
+  );
+}
+
+export default function ColorSchemeSelector({ value, onChange }: ColorSchemeSelectorProps) {
+  return (
+    <Select.Root value={value} onValueChange={(next) => onChange(next as ColorSchemeId)}>
+      <Select.Trigger title="Color scheme">
+        <SchemeName scheme={COLOR_SCHEMES.find((s) => s.id === value)!} />
+      </Select.Trigger>
+      <Select.Content position="popper">
+        {COLOR_SCHEMES.map((scheme) => (
+          <Select.Item key={scheme.id} value={scheme.id}>
+            <Flex as="span" align="center" gap="3">
+              <SchemeName scheme={scheme} />
+              <Text size="1" style={{ opacity: 0.7 }}>
+                {scheme.description}
+              </Text>
+            </Flex>
+          </Select.Item>
+        ))}
+      </Select.Content>
+    </Select.Root>
   );
 }

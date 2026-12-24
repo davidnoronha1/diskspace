@@ -1,9 +1,9 @@
-import { cx } from "@aerogel/ui";
+import { TreeBranch } from "@aerogel/ui";
+import { Box, Text } from "@radix-ui/themes";
 import { useEffect, useState } from "preact/hooks";
 import type { TreeNodeChild } from "../aerogel-types";
-import { fileKind } from "../lib/fileKinds";
 import { getChildren, humanSize, openFile, totalSize, visibleEntries, type Crumb } from "../lib/tree";
-import { Icon } from "./Icon";
+import EntryIcon from "./EntryIcon";
 import styles from "./Sidebar.module.css";
 
 const MIN_WIDTH = 200;
@@ -17,7 +17,6 @@ export interface SidebarProps {
   hideHidden: boolean;
   /** Opens the folder at the end of `trail`, optionally zooming to one of its entries. */
   onNavigate: (trail: Crumb[], zoomTo?: number) => void;
-  onClose: () => void;
 }
 
 /** What every row needs to know about the whole tree. */
@@ -27,8 +26,7 @@ interface TreeState {
   children: Record<number, TreeNodeChild[]>;
   hideHidden: boolean;
   toggle: (nodeId: number) => void;
-  openFolder: (trail: Crumb[]) => void;
-  showFile: (nodeId: number, parentTrail: Crumb[]) => void;
+  onNavigate: SidebarProps["onNavigate"];
 }
 
 /** Largest first, with the "N smaller items" row last. */
@@ -36,82 +34,71 @@ function bySize(a: TreeNodeChild, b: TreeNodeChild): number {
   return Number(a.isAggregate) - Number(b.isAggregate) || b.size - a.size || a.name.localeCompare(b.name);
 }
 
-function TreeRow({ node, parentTrail, tree }: { node: TreeNodeChild; parentTrail: Crumb[]; tree: TreeState }) {
-  const { nodeId, name, size } = node;
-  const depth = parentTrail.length;
-  const isFolder = node.isDir || node.isAggregate;
-  const isContainer = isFolder || node.isArchive;
-  const isExpanded = isContainer && tree.expanded.has(nodeId);
-  const trail = [...parentTrail, { nodeId, name }];
+interface RowProps {
+  node: TreeNodeChild;
+  parentTrail: Crumb[];
+  tree: TreeState;
+}
 
-  const children = tree.children[nodeId];
-  const visible = isExpanded && children ? visibleEntries(children, tree.hideHidden).toSorted(bySize) : [];
-  const notePadding = { paddingLeft: `${(depth + 1) * 14 + 20}px` };
-
+function FileRow({ node, parentTrail, tree }: RowProps) {
   return (
-    <div class={styles.branch}>
-      <div
-        class={cx(styles.row, nodeId === tree.openNodeId && styles.selected)}
-        style={{ paddingLeft: `${depth * 14 + 8}px` }}
-        onClick={() => (isContainer ? tree.openFolder(trail) : tree.showFile(nodeId, parentTrail))}
-        onDblClick={() => !isContainer && openFile(nodeId)}
-        title={`${name} (${humanSize(size)})\n${isContainer ? "Click to open/expand" : "Click to view in parent folder, Double-click to open"}`}
-      >
-        <span class={styles.rowArrow}>
-          {isContainer && (
-            <button
-              class={styles.rowToggleBtn}
-              onClick={(e) => {
-                e.stopPropagation();
-                tree.toggle(nodeId);
-              }}
-              aria-label={isExpanded ? "Collapse" : "Expand"}
-            >
-              <Icon
-                name="chevronRight"
-                class={cx(styles.rowChevron, isExpanded && styles.rowChevronExpanded)}
-              />
-            </button>
-          )}
-        </span>
-        <span class={styles.rowIcon}>
-          {isFolder && !node.isArchive ? (
-            <Icon name="folderFilled" class={styles.rowFolderSvg} />
-          ) : (
-            <span class={styles.rowFileEmoji}>{node.isArchive ? "📦" : fileKind(name).emoji}</span>
-          )}
-        </span>
-        <span class={styles.rowName}>{name}</span>
-        <span class={styles.rowSize}>{humanSize(size)}</span>
-      </div>
-
-      {isExpanded && !children && (
-        <div class={styles.note} style={notePadding}>
-          {node.isArchive ? "Loading archive contents..." : "Loading..."}
-        </div>
-      )}
-      {isExpanded && children && visible.length === 0 && (
-        <div class={styles.note} style={notePadding}>
-          {node.complete ? "(empty)" : "Scanning..."}
-        </div>
-      )}
-      {visible.map((child) => (
-        <TreeRow key={child.nodeId} node={child} parentTrail={trail} tree={tree} />
-      ))}
-    </div>
+    <TreeBranch
+      label={node.name}
+      icon={<EntryIcon entry={node} />}
+      badge={humanSize(node.size)}
+      title={`${node.name}\nClick to view in parent folder, double-click to open`}
+      onClick={() => tree.onNavigate(parentTrail, node.nodeId)}
+      onDblClick={() => openFile(node.nodeId)}
+    />
   );
 }
 
-export default function Sidebar({ trail, refreshTick, scanning, hideHidden, onNavigate, onClose }: SidebarProps) {
+function FolderRow({ node, parentTrail, tree }: RowProps) {
+  const { nodeId, name } = node;
+  const trail = [...parentTrail, { nodeId, name }];
+  const expanded = tree.expanded.has(nodeId);
+  return (
+    <TreeBranch
+      label={name}
+      icon={<EntryIcon entry={node} />}
+      badge={humanSize(node.size)}
+      title={name}
+      selected={nodeId === tree.openNodeId}
+      expanded={expanded}
+      onToggle={() => tree.toggle(nodeId)}
+      onClick={() => tree.onNavigate(trail)}
+    >
+      {expanded && <FolderContents node={node} parentTrail={trail} tree={tree} />}
+    </TreeBranch>
+  );
+}
+
+function FolderContents({ node, parentTrail, tree }: RowProps) {
+  const children = tree.children[node.nodeId];
+  const visible = visibleEntries(children ?? [], tree.hideHidden).toSorted(bySize);
+  if (visible.length === 0) {
+    return (
+      <Text size="1" color="gray" ml="5">
+        {!children ? "Loading…" : node.complete ? "(empty)" : "Scanning…"}
+      </Text>
+    );
+  }
+  return visible.map((child) => {
+    const Row = child.isDir || child.isAggregate || child.isArchive ? FolderRow : FileRow;
+    return <Row key={child.nodeId} node={child} parentTrail={parentTrail} tree={tree} />;
+  });
+}
+
+export default function Sidebar({ trail, refreshTick, scanning, hideHidden, onNavigate }: SidebarProps) {
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set([0]));
   const [children, setChildren] = useState<Record<number, TreeNodeChild[]>>({});
   const [width, setWidth] = useState(300);
 
-  const expand = (ids: number[]) =>
-    setExpanded((prev) => (ids.every((id) => prev.has(id)) ? prev : new Set([...prev, ...ids])));
-
   // Keep the open folder and its ancestors expanded.
-  useEffect(() => expand(trail.map((c) => c.nodeId)), [trail]);
+  useEffect(() => {
+    const ids = new Set(trail.map((c) => c.nodeId));
+    setExpanded((prev) => (ids.isSubsetOf(prev) ? prev : prev.union(ids)));
+  }, [trail]);
 
   useEffect(() => {
     for (const id of expanded) {
@@ -128,17 +115,8 @@ export default function Sidebar({ trail, refreshTick, scanning, hideHidden, onNa
     expanded,
     children,
     hideHidden,
-    toggle: (nodeId) =>
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        if (!next.delete(nodeId)) next.add(nodeId);
-        return next;
-      }),
-    openFolder: (next) => {
-      expand([next[next.length - 1].nodeId]);
-      onNavigate(next);
-    },
-    showFile: (nodeId, parentTrail) => onNavigate(parentTrail, nodeId),
+    toggle: (nodeId) => setExpanded((prev) => prev.symmetricDifference(new Set([nodeId]))),
+    onNavigate,
   };
 
   const root: TreeNodeChild = {
@@ -154,23 +132,9 @@ export default function Sidebar({ trail, refreshTick, scanning, hideHidden, onNa
 
   return (
     <aside class={styles.sidebar} style={{ width: `${width}px` }}>
-      <div class={styles.header}>
-        <div class={styles.headerLeft}>
-          <Icon name="tree" class={styles.headerIcon} />
-          <span class={styles.title}>File Tree</span>
-          <span class={styles.badge} title="Sorted by size">
-            by size
-          </span>
-        </div>
-        <button class={styles.closeBtn} onClick={onClose} title="Close sidebar" aria-label="Close sidebar">
-          <Icon name="close" size={12} />
-        </button>
-      </div>
-
-      <div class={styles.treeContainer}>
-        <TreeRow node={root} parentTrail={[]} tree={tree} />
-      </div>
-
+      <Box height="100%" overflowY="auto" p="2">
+        <FolderRow node={root} parentTrail={[]} tree={tree} />
+      </Box>
       <div
         class={styles.resizeHandle}
         title="Drag to resize sidebar"
