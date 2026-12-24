@@ -4,9 +4,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "typecheck": "tsc"
   },
   "dependencies": {
+    "@aerogel/ui": "workspace:*",
     "preact": "^11.3.0"
   },
   "devDependencies": {

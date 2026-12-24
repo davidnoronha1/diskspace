@@ -1,6 +1,7 @@
-import { ListboxSelect } from "@md/ui";
+import { ListboxSelect } from "@aerogel/ui";
 import { COLOR_SCHEMES, type ColorSchemeId } from "../lib/colorSchemes";
 import { Icon } from "./Icon";
+import styles from "./ColorSchemeSelector.module.css";
 
 export interface ColorSchemeSelectorProps {
   value: ColorSchemeId;
@@ -15,20 +16,20 @@ export default function ColorSchemeSelector({ value, onChange }: ColorSchemeSele
       value={value}
       onChange={(next) => onChange(next as ColorSchemeId)}
       title="Theme & Colors"
-      class="colorscheme-dropdown"
+      class={styles.dropdown}
       trigger={
         <button
           type="button"
-          class="colorscheme-selector__trigger"
+          class={styles.trigger}
           title={`Color Scheme: ${current.label}`}
         >
-          <span class="colorscheme-selector__swatch-preview">
+          <span class={styles.swatchPreview}>
             {current.previewColors.slice(0, 3).map((color) => (
-              <span key={color} class="colorscheme-selector__dot" style={{ backgroundColor: color }} />
+              <span key={color} class={styles.dot} style={{ backgroundColor: color }} />
             ))}
           </span>
-          <span class="colorscheme-selector__label">{current.label}</span>
-          <Icon name="chevronDown" class="colorscheme-selector__chevron" />
+          <span class={styles.label}>{current.label}</span>
+          <Icon name="chevronDown" class={styles.chevron} />
         </button>
       }
       options={COLOR_SCHEMES.map((scheme) => ({
@@ -36,9 +37,9 @@ export default function ColorSchemeSelector({ value, onChange }: ColorSchemeSele
         label: scheme.label,
         description: scheme.description,
         leading: (
-          <div class="colorscheme-option__swatches">
+          <div class={styles.optionSwatches}>
             {scheme.previewColors.map((color) => (
-              <span key={color} class="colorscheme-option__swatch" style={{ backgroundColor: color }} />
+              <span key={color} class={styles.optionSwatch} style={{ backgroundColor: color }} />
             ))}
           </div>
         ),

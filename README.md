@@ -62,7 +62,7 @@ make package
 For local development with live frontend hot reloading:
 
 ```bash
-bun install
+(cd .. && bun install)   # the apps and ../ui are one bun workspace
 make run        # builds the native library, regenerates src/aerogel-types.ts, starts Vite and the app
 make run-dist   # the same with the built frontend instead of the Vite dev server
 ```

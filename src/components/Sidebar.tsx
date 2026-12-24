@@ -1,8 +1,10 @@
+import { cx } from "@aerogel/ui";
 import { useEffect, useState } from "preact/hooks";
 import type { TreeNodeChild } from "../aerogel-types";
 import { fileKind } from "../lib/fileKinds";
 import { getChildren, humanSize, openFile, totalSize, visibleEntries, type Crumb } from "../lib/tree";
 import { Icon } from "./Icon";
+import styles from "./Sidebar.module.css";
 
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 600;
@@ -47,18 +49,18 @@ function TreeRow({ node, parentTrail, tree }: { node: TreeNodeChild; parentTrail
   const notePadding = { paddingLeft: `${(depth + 1) * 14 + 20}px` };
 
   return (
-    <div class="sidebar-tree-branch">
+    <div class={styles.branch}>
       <div
-        class={`sidebar-tree-item ${nodeId === tree.openNodeId ? "sidebar-tree-item--selected" : ""}`}
+        class={cx(styles.row, nodeId === tree.openNodeId && styles.selected)}
         style={{ paddingLeft: `${depth * 14 + 8}px` }}
         onClick={() => (isContainer ? tree.openFolder(trail) : tree.showFile(nodeId, parentTrail))}
         onDblClick={() => !isContainer && openFile(nodeId)}
         title={`${name} (${humanSize(size)})\n${isContainer ? "Click to open/expand" : "Click to view in parent folder, Double-click to open"}`}
       >
-        <span class="sidebar-tree-item__arrow">
+        <span class={styles.rowArrow}>
           {isContainer && (
             <button
-              class="sidebar-tree-item__toggle-btn"
+              class={styles.rowToggleBtn}
               onClick={(e) => {
                 e.stopPropagation();
                 tree.toggle(nodeId);
@@ -67,29 +69,29 @@ function TreeRow({ node, parentTrail, tree }: { node: TreeNodeChild; parentTrail
             >
               <Icon
                 name="chevronRight"
-                class={`sidebar-tree-item__chevron ${isExpanded ? "sidebar-tree-item__chevron--expanded" : ""}`}
+                class={cx(styles.rowChevron, isExpanded && styles.rowChevronExpanded)}
               />
             </button>
           )}
         </span>
-        <span class="sidebar-tree-item__icon">
+        <span class={styles.rowIcon}>
           {isFolder && !node.isArchive ? (
-            <Icon name="folderFilled" class="sidebar-tree-item__folder-svg" />
+            <Icon name="folderFilled" class={styles.rowFolderSvg} />
           ) : (
-            <span class="sidebar-tree-item__file-emoji">{node.isArchive ? "📦" : fileKind(name).emoji}</span>
+            <span class={styles.rowFileEmoji}>{node.isArchive ? "📦" : fileKind(name).emoji}</span>
           )}
         </span>
-        <span class="sidebar-tree-item__name">{name}</span>
-        <span class="sidebar-tree-item__size">{humanSize(size)}</span>
+        <span class={styles.rowName}>{name}</span>
+        <span class={styles.rowSize}>{humanSize(size)}</span>
       </div>
 
       {isExpanded && !children && (
-        <div class="sidebar-tree-loading" style={notePadding}>
+        <div class={styles.note} style={notePadding}>
           {node.isArchive ? "Loading archive contents..." : "Loading..."}
         </div>
       )}
       {isExpanded && children && visible.length === 0 && (
-        <div class="sidebar-tree-empty" style={notePadding}>
+        <div class={styles.note} style={notePadding}>
           {node.complete ? "(empty)" : "Scanning..."}
         </div>
       )}
@@ -151,26 +153,26 @@ export default function Sidebar({ trail, refreshTick, scanning, hideHidden, onNa
   };
 
   return (
-    <aside class="app-sidebar" style={{ width: `${width}px` }}>
-      <div class="sidebar__header">
-        <div class="sidebar__header-left">
-          <Icon name="tree" class="sidebar__header-icon" />
-          <span class="sidebar__title">File Tree</span>
-          <span class="sidebar__badge" title="Sorted by size">
+    <aside class={styles.sidebar} style={{ width: `${width}px` }}>
+      <div class={styles.header}>
+        <div class={styles.headerLeft}>
+          <Icon name="tree" class={styles.headerIcon} />
+          <span class={styles.title}>File Tree</span>
+          <span class={styles.badge} title="Sorted by size">
             by size
           </span>
         </div>
-        <button class="sidebar__close-btn" onClick={onClose} title="Close sidebar" aria-label="Close sidebar">
+        <button class={styles.closeBtn} onClick={onClose} title="Close sidebar" aria-label="Close sidebar">
           <Icon name="close" size={12} />
         </button>
       </div>
 
-      <div class="sidebar__tree-container">
+      <div class={styles.treeContainer}>
         <TreeRow node={root} parentTrail={[]} tree={tree} />
       </div>
 
       <div
-        class="sidebar__resize-handle"
+        class={styles.resizeHandle}
         title="Drag to resize sidebar"
         onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
         onPointerMove={(e) => {

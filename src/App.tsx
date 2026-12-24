@@ -1,4 +1,4 @@
-import { Button, ProgressBar, Toolbar } from "@md/ui";
+import { Button, ProgressBar, Toolbar } from "@aerogel/ui";
 import { useEffect, useState } from "preact/hooks";
 import type { TreeNodeChild } from "./aerogel-types";
 import ColorSchemeSelector from "./components/ColorSchemeSelector";
@@ -10,6 +10,7 @@ import Treemap from "./components/Treemap";
 import { COLOR_SCHEMES, type ColorSchemeId } from "./lib/colorSchemes";
 import { errorText, getChildren, humanSize, totalSize, visibleEntries, type Crumb } from "./lib/tree";
 import { useScan } from "./useScan";
+import styles from "./App.module.css";
 
 const COLOR_SCHEME_KEY = "aerogel:diskspace:colorscheme";
 
@@ -77,41 +78,41 @@ export default function App() {
 
   if (rootPath === null) {
     return (
-      <div class="app-container">
+      <div class={styles.app}>
         <EntryView onScan={scan} />
       </div>
     );
   }
 
   return (
-    <div class="app-container">
-      <Toolbar class="toolbar">
-        <div class="toolbar__left">
+    <div class={styles.app}>
+      <Toolbar class={styles.toolbar}>
+        <div class={styles.left}>
           <Button
             active={showSidebar}
             onClick={() => setShowSidebar(!showSidebar)}
             title={showSidebar ? "Hide file tree sidebar" : "Show file tree sidebar"}
             aria-label="Toggle file tree sidebar"
           >
-            <Icon name="sidebar" class="toolbar__sidebar-icon" />
+            <Icon name="sidebar" class={styles.sidebarIcon} />
             <span>Tree</span>
           </Button>
-          <div class="breadcrumb">
+          <div class={styles.breadcrumb}>
             {trail.map((crumb, i) => {
               const isLast = i === trail.length - 1;
               return (
-                <span key={`${i}-${crumb.nodeId}`} class="breadcrumb__segment">
-                  <button class="breadcrumb__button" disabled={isLast} onClick={() => navigate(trail.slice(0, i + 1))}>
+                <span key={`${i}-${crumb.nodeId}`} class={styles.breadcrumbSegment}>
+                  <button class={styles.breadcrumbButton} disabled={isLast} onClick={() => navigate(trail.slice(0, i + 1))}>
                     {crumb.name}
                   </button>
-                  {!isLast && <span class="breadcrumb__sep">/</span>}
+                  {!isLast && <span class={styles.breadcrumbSep}>/</span>}
                 </span>
               );
             })}
           </div>
         </div>
 
-        <div class="toolbar__right">
+        <div class={styles.right}>
           <SearchBar entries={entries} onSelect={setZoomTarget} />
           <ColorSchemeSelector
             value={colorScheme}
@@ -120,7 +121,7 @@ export default function App() {
               localStorage.setItem(COLOR_SCHEME_KEY, scheme);
             }}
           />
-          <label class="toolbar__toggle" title="Hide dot-prefixed files and folders at every level">
+          <label class={styles.toggle} title="Hide dot-prefixed files and folders at every level">
             <input type="checkbox" checked={hideHidden} onChange={(e) => setHideHidden(e.currentTarget.checked)} />
             <span>Hide hidden</span>
           </label>
@@ -129,15 +130,15 @@ export default function App() {
       </Toolbar>
 
       {scanning && (
-        <div class="scan-status-container">
-          <div class="scan-status-bar">
-            <div class="scan-status-bar__info">
-              <span class="scan-status-bar__dot" aria-hidden="true" />
-              <span class="scan-status-bar__label">Scanning filesystem…</span>
-              <span class="scan-status-bar__path">{rootPath}</span>
+        <div class={styles.scanContainer}>
+          <div class={styles.scanBar}>
+            <div class={styles.scanInfo}>
+              <span class={styles.scanDot} aria-hidden="true" />
+              <span class={styles.scanLabel}>Scanning filesystem…</span>
+              <span class={styles.scanPath}>{rootPath}</span>
             </div>
             {entries.length > 0 && (
-              <div class="scan-status-bar__stats">
+              <div class={styles.scanStats}>
                 {entries.length} items · {humanSize(totalSize(entries))}
               </div>
             )}
@@ -145,10 +146,10 @@ export default function App() {
           <ProgressBar pulsate thin aria-label="Scanning filesystem" />
         </div>
       )}
-      {scanError && <div class="app-error">{scanError}</div>}
-      {treeError && <div class="app-error">{treeError}</div>}
+      {scanError && <div class={styles.error}>{scanError}</div>}
+      {treeError && <div class={styles.error}>{treeError}</div>}
 
-      <div class="app-main-layout">
+      <div class={styles.layout}>
         {showSidebar && (
           <Sidebar
             trail={trail}
@@ -160,7 +161,7 @@ export default function App() {
           />
         )}
 
-        <div class="app-treemap-column">
+        <div class={styles.treemapColumn}>
           <Treemap
             key={nodeId}
             rootNodeId={nodeId}
@@ -172,7 +173,7 @@ export default function App() {
             onOpenFolder={(child) => navigate([...trail, { nodeId: child.nodeId, name: child.name }])}
           />
           {!scanning && !treeError && visibleEntries(entries, hideHidden).length === 0 && (
-            <div class="app-empty-state">
+            <div class={styles.empty}>
               {entries.length === 0 ? "This folder has no files." : "Everything here is filtered out."}
             </div>
           )}

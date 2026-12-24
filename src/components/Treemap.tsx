@@ -4,6 +4,7 @@ import type { ColorSchemeId } from "../lib/colorSchemes";
 import { drawTile, type Tile } from "../lib/drawTile";
 import { compressAreas, squarify, type Rect } from "../lib/squarify";
 import { getFolder, getPath, openFile, sizeLabel, visibleEntries } from "../lib/tree";
+import styles from "./Treemap.module.css";
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 20000;
@@ -384,10 +385,10 @@ export default function Treemap(props: TreemapProps) {
   const zoomed = zoomLabel >= 1.01;
 
   return (
-    <div class="treemap" ref={containerRef}>
+    <div class={styles.treemap} ref={containerRef}>
       <canvas
         ref={canvasRef}
-        class="treemap__canvas"
+        class={styles.canvas}
         style={{ cursor: dragging ? "grabbing" : "default" }}
         onWheel={onWheel}
         onMouseDown={onMouseDown}
@@ -399,28 +400,28 @@ export default function Treemap(props: TreemapProps) {
         onDblClick={onDblClick}
       />
 
-      <div class="treemap__zoom">
+      <div class={styles.zoom}>
         <span>
           {zoomed
             ? `${zoomLabel.toFixed(1)}×`
             : "scroll to zoom · drag to pan · click to open · right-click header to fold · double-click to zoom in"}
         </span>
         {zoomed && (
-          <button class="treemap__zoom-reset" onClick={() => animateTo({ scale: 1, tx: 0, ty: 0 })}>
+          <button class={styles.zoomReset} onClick={() => animateTo({ scale: 1, tx: 0, ty: 0 })}>
             reset
           </button>
         )}
       </div>
 
       {hover && !dragging && (
-        <div class="treemap__tooltip" style={{ left: `${hover.x + 16}px`, top: `${hover.y + 16}px` }}>
-          <div class="treemap__tooltip-name">{hover.child.name}</div>
-          <div class="treemap__tooltip-size">
+        <div class={styles.tooltip} style={{ left: `${hover.x + 16}px`, top: `${hover.y + 16}px` }}>
+          <div class={styles.tooltipName}>{hover.child.name}</div>
+          <div class={styles.tooltipSize}>
             {sizeLabel(hover.child)}
             {hover.child.isArchive ? " · Archive" : hover.child.isDir ? " · Folder" : " · File"}
           </div>
           {!hover.child.isAggregate && (
-            <div class="treemap__tooltip-path">{hoverPath?.nodeId === hover.child.nodeId ? hoverPath.path : "…"}</div>
+            <div class={styles.tooltipPath}>{hoverPath?.nodeId === hover.child.nodeId ? hoverPath.path : "…"}</div>
           )}
         </div>
       )}

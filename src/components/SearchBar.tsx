@@ -1,7 +1,8 @@
-import { CommandPalette } from "@md/ui";
+import { CommandPalette, cx, Kbd } from "@aerogel/ui";
 import type { TreeNodeChild } from "../aerogel-types";
 import { humanSize } from "../lib/tree";
 import { Icon } from "./Icon";
+import styles from "./SearchBar.module.css";
 
 export interface SearchBarProps {
   /** The entries of the open folder. */
@@ -23,23 +24,23 @@ export default function SearchBar({ entries, onSelect }: SearchBarProps) {
       trigger={(isOpen, toggle) => (
         <button
           type="button"
-          class={`search-trigger-btn ${isOpen ? "search-trigger-btn--active" : ""}`}
+          class={cx(styles.trigger, isOpen && styles.open)}
           onClick={toggle}
           title="Quick search in current folder (⌘F / Ctrl+F)"
           aria-label="Search"
         >
-          <Icon name="search" class="search-trigger-btn__icon" />
-          <span class="search-trigger-btn__text">Search</span>
-          <kbd class="ui-kbd">⌘F</kbd>
+          <Icon name="search" class={styles.triggerIcon} />
+          <span>Search</span>
+          <Kbd>⌘F</Kbd>
         </button>
       )}
       renderItem={(item) => (
         <>
-          <span class="search-popup__item-type" aria-hidden="true">
-            {item.isArchive ? "📦" : <Icon name={item.isDir ? "folder" : "file"} class="search-popup__item-svg" />}
+          <span class={styles.itemType} aria-hidden="true">
+            {item.isArchive ? "📦" : <Icon name={item.isDir ? "folder" : "file"} class={styles.itemSvg} />}
           </span>
-          <span class="search-popup__item-name">{item.name}</span>
-          <span class="search-popup__item-size">{humanSize(item.size)}</span>
+          <span class={styles.itemName}>{item.name}</span>
+          <span class={styles.itemSize}>{humanSize(item.size)}</span>
         </>
       )}
     />

@@ -17,17 +17,18 @@ build-host:
 generate-types: build-native build-host
 	$(TOOL) types --library ./native/libnative.so --output ./src/aerogel-types.ts
 
-node_modules: package.json bun.lock
-	bun install
-	touch node_modules
+# The apps and the shared UI are one bun workspace, set up in aerogel's own folder.
+../node_modules: package.json ../package.json ../bun.lock
+	cd .. && bun install
+	touch ../node_modules
 
-build-frontend: generate-types node_modules
+build-frontend: generate-types ../node_modules
 	bun run build
 
-run: generate-types node_modules
+run: generate-types ../node_modules
 	$(AEROGEL)
 
-run-macos run-windows: run-%: generate-types node_modules
+run-macos run-windows: run-%: generate-types ../node_modules
 	$(AEROGEL) --variant $*
 
 # Aerogel serves the built dist/, without a Vite dev server.

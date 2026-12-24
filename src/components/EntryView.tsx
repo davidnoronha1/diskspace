@@ -1,7 +1,8 @@
-import { Button, Input, StartCard } from "@md/ui";
+import { Button, Input, StartCard } from "@aerogel/ui";
 import { useState } from "preact/hooks";
 import { bridge } from "../aerogel-types";
 import { errorText } from "../lib/tree";
+import styles from "./EntryView.module.css";
 
 const RECENT_PATHS_KEY = "diskspace.recentPaths";
 const MAX_RECENTS = 5;
@@ -50,7 +51,7 @@ export default function EntryView({ onScan }: { onScan: (path: string) => void }
   };
 
   return (
-    <div class="entry-view">
+    <div class={styles.view}>
       <StartCard
         title="diskspace"
         titleId="entry-title"
@@ -62,10 +63,10 @@ export default function EntryView({ onScan }: { onScan: (path: string) => void }
         }
         recents={
           recents.length > 0 && (
-            <ul class="entry-view__recents-list">
+            <ul class={styles.recentsList}>
               {recents.map((path) => (
                 <li key={path}>
-                  <button type="button" class="entry-view__recent-item" onClick={() => scan(path)}>
+                  <button type="button" class={styles.recentItem} onClick={() => scan(path)}>
                     {path}
                   </button>
                 </li>
@@ -73,12 +74,12 @@ export default function EntryView({ onScan }: { onScan: (path: string) => void }
             </ul>
           )
         }
-        error={error && <p class="entry-view__error">{error}</p>}
+        error={error && <p class={styles.error}>{error}</p>}
       >
         {pickerUnavailable && (
-          <div class="entry-view__manual">
+          <div class={styles.manual}>
             <p>No native folder picker is available on this system (tried zenity/kdialog).</p>
-            <div class="entry-view__manual-row">
+            <div class={styles.manualRow}>
               <Input
                 type="text"
                 placeholder="/path/to/scan"
